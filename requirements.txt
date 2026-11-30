@@ -1,0 +1,2 @@
+# FUNDACION: I1 fija versiones tras A01 (AutoGen, CAMEL si compatible, LLM, pandas, numpy, scikit-learn, matplotlib/seaborn).
+# No instalar versiones arbitrarias; esta plantilla no implica que el stack funcione.

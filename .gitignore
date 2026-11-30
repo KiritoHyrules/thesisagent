@@ -1,0 +1,16 @@
+# Secretos y entornos
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.vscode/
+.DS_Store
+# Datos y trazas no revisados
+.local/
+private/
+*.secret

@@ -1,0 +1,41 @@
+# ThesisAgent AI · PC4 Grupo 4 · FIIS-UNI
+
+**Estado:** V3 candidata a ratificación del coordinador; fundación, no sistema implementado. Equipo de tres: I1, I2, I3. Entrega martes 1/12/2026 (hora por confirmar). **Python local + VS Code + GitHub** para desarrollo, experimentación, ejecución y exposición. No se requiere notebook. No empezar hasta autorización del coordinador.
+
+## Comienza aquí (orden obligatorio)
+
+1. [Guía Git y GitHub](docs/GUIA_GIT.md): clonado, rama por tarjeta, commits, push, PR, revisión, conflictos y entrega.
+2. [Plan operativo único](docs/PLAN_OPERATIVO.md): alcance, arquitectura, [contratos técnicos (§5)](docs/PLAN_OPERATIVO.md#5-contratos-técnicos-v1-acordar-antes-de-trabajo-paralelo) y 17 tarjetas con dependencias y criterios de cierre. Lee §§1–5, 8–9, 13–14 y tu tarjeta.
+3. [Control de calidad](docs/CONTROL_CALIDAD.md): criterios CRISP-ML(Q), riesgos y evaluación. [Revisión científica](docs/REVISION_CIENTIFICA.md): fundamentos y límites. Consulta el enunciado original en el canal oficial del curso.
+4. [GitHub Issues](https://github.com/KiritoHyrules/thesisagent/issues): consulta las tarjetas y su estado operativo. El [CSV](docs/ISSUES.csv) es solo un índice inicial. Tras la autorización del coordinador: I1 → A01, I2 → D01, I3 → A02. A03 ratifica contratos, fuentes, stack, hora interna y criterios.
+
+## Entorno local (cada integrante)
+
+Instalar Git, VS Code y Python 3.12 (candidato hasta A01). Clonar usando guía Git. Desde raíz en PowerShell:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe --version
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Linux/macOS: `python3.12 -m venv .venv` y `.venv/bin/python -m unittest discover -s tests -v`. En VS Code elegir intérprete virtual. El test inicial solo verifica fundación. Después de A01 y merge de requirements, ejecutar:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
+```
+
+I1 documentará configuración del proveedor elegido, variables exactas y versiones tras A01. `.env.example` es una plantilla sin claves; `.env` está ignorado, pero no se carga automáticamente hasta implementar dicha función. Usar variables de entorno de la sesión si no hay cargador. Cada uno usa su propia clave; nunca pegarla en Git, issues o logs. No activar facturación sin autorización.
+
+## Qué modifica cada integrante
+
+| I1 | I2 | I3 |
+|---|---|---|
+| `src/agents.py`, `src/pipeline.py`, `main.py`, config, requirements | `src/data_engine.py`, corpus, líneas, manifest, EDA | `src/validation.py`, `src/evaluation.py`, reglas, evaluación, QA y demo |
+
+Cada persona escribe tests y evidencia de sus tarjetas. Cambios compartidos por acuerdo y PR. Ramas iniciales: `i1/a01-poc`, `i2/d01-sources`, `i3/a02-quality`; **rama nueva por tarjeta desde main actualizado**. No push directo a main. Ver guía Git para todos los comandos, publicación inicial y flujo de revisión. No ejecutar el código de otro integrante antes de instalar las mismas dependencias.
+
+## Ejecución final prevista (NO disponible aún)
+
+`python main.py --query "Quiero investigar IA aplicada al tráfico"` desde entorno virtual, tras M02. Los módulos contienen firmas sin implementar; los CSV son plantillas. No simular éxito. [Demo local](docs/DEMO_LOCAL.md) se completa en E01. `results/` almacena evidencias verificadas; `evaluation/` contiene casos dev y rúbrica, holdout reservado hasta freeze. Paper y presentación se guardan en `deliverables/`, los tres aportan desde sus tarjetas. El coordinador confirma formato de entrega docente si exige un único main.py; la modularidad facilita trabajo paralelo sin duplicar implementación. No se promete aprobación de tesis ni viabilidad de datos no confirmados.

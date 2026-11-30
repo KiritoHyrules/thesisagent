@@ -1,0 +1,12 @@
+{
+  "request_id": "FIXTURE_Q001",
+  "query": "Quiero investigar IA aplicada al tráfico",
+  "career": "Ingeniería de Sistemas",
+  "skills": [
+    "Python"
+  ],
+  "months": 4,
+  "data_constraints": [
+    "datos públicos"
+  ]
+}

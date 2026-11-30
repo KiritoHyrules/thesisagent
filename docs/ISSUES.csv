@@ -1,0 +1,18 @@
+id,title,owner,reviewer,depends_on,estimate_hours,initial_status,reference
+A01,"PoC de entorno, LLM y frameworks (I1)",I1,I3,—,1.0,Ready,docs/PLAN_OPERATIVO.md §8 / A01
+D01,Viabilidad de fuentes (I2),I2,I1,—,0.75,Ready,docs/PLAN_OPERATIVO.md §8 / D01
+A02,Especificación de calidad y evaluación (I3),I3,I2,—,0.75,Ready,docs/PLAN_OPERATIVO.md §8 / A02
+A03,Acuerdo de interfaces y corte de alcance (todos; coordina I1),I1 coordina,Todos,"A01, D01, A02 (primer resultado)",0.25 c/u,Backlog,docs/PLAN_OPERATIVO.md §8 / A03
+D02,Corpus y trazabilidad (I2),I2,I3,"D01, A03",1.5,Backlog,docs/PLAN_OPERATIVO.md §8 / D02
+D03,EDA reproducible (I2),I2,I3,D02,0.75,Backlog,docs/PLAN_OPERATIVO.md §8 / D03
+D04,Motor de recuperación (I2),I2,I1,"D02, A03",1.25,Backlog,docs/PLAN_OPERATIVO.md §8 / D04
+M01,Walking skeleton y díada CAMEL (I1),I1,I3,"A01, A03",1.5,Backlog,docs/PLAN_OPERATIVO.md §8 / M01
+V01,Validación y grounding (I3),I3,I2,A03,1.25,Backlog,docs/PLAN_OPERATIVO.md §8 / V01
+M02,Integración funcional de seis roles (I1),I1,I2,"M01, D04, V01",1.5,Backlog,docs/PLAN_OPERATIVO.md §8 / M02
+V02,Baseline y pruebas de control (I3),I3,I1,"A01, A02, A03; cierre tras D04",1.0,Backlog,docs/PLAN_OPERATIVO.md §8 / V02
+M03,Estabilización y control de recursos (I1),I1,I3,M02,0.75,Backlog,docs/PLAN_OPERATIVO.md §8 / M03
+E01,Demostración y ejecución local reproducible (I3; I1 revisa),I3,I1,"A01, A03; cierre tras M03/D03",1.0,Backlog,docs/PLAN_OPERATIVO.md §8 / E01
+V03,Experimento final (I3; I2 coevalúa),I3,I2,"M03, V02, D04",1.5,Backlog,docs/PLAN_OPERATIVO.md §8 / V03
+E02,"Paper LACCEI (I2 consolida, todos redactan)",I2 coordina,Todos,avances previos; cierre V03,I2 1.5; I1/I3 0.75 c/u,Backlog,docs/PLAN_OPERATIVO.md §8 / E02
+E03,Presentación y ensayo (I2 consolida; todos),I2 coordina,Todos,"V03, E01",I2 0.75; I1/I3 0.25 c/u,Backlog,docs/PLAN_OPERATIVO.md §8 / E03
+E04,"Auditoría de entrega (I1 coordina, todos)",I1 coordina,Todos,"E01–E03, V03",0.5 c/u,Backlog,docs/PLAN_OPERATIVO.md §8 / E04

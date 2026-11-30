@@ -1,0 +1,22 @@
+{
+  "status": "PENDING_A03",
+  "python_candidate": "3.12",
+  "framework_candidate": "AutoGen 0.2",
+  "camel_mode": null,
+  "model": null,
+  "provider": null,
+  "corpus_path": "data/documents.csv",
+  "lines_path": "data/research_lines.csv",
+  "rules_path": "data/grounding_rules.json",
+  "results_dir": "results/runs",
+  "max_calls": 18,
+  "max_seconds": 180,
+  "max_sessions": 2,
+  "max_pairs": 3,
+  "k": 5,
+  "environment": "local_python",
+  "temperature_candidate": 0.0,
+  "baseline_passes_candidate": 2,
+  "holdout_repeat_cases_candidate": 2,
+  "holdout_repetitions_candidate": 3
+}
