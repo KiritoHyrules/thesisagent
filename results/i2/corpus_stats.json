@@ -1,0 +1,54 @@
+{
+  "document_count": 119,
+  "denominator": 119,
+  "corpus_version": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba",
+  "vocabulary_size": 10234,
+  "missing": {
+    "document_id": 0,
+    "title": 0,
+    "authors": 0,
+    "year": 0,
+    "document_type": 0,
+    "institution": 8,
+    "language": 0,
+    "abstract": 73,
+    "keywords": 0,
+    "topic": 0,
+    "doi": 16,
+    "url": 0,
+    "source": 0,
+    "retrieved_at": 0
+  },
+  "distributions": {
+    "year": {
+      "2009": 1,
+      "2017": 1,
+      "2020": 33,
+      "2021": 24,
+      "2022": 25,
+      "2023": 11,
+      "2024": 8,
+      "2025": 14,
+      "2026": 2
+    },
+    "topic": {
+      "Analítica de datos": 37,
+      "IA": 42,
+      "Ingeniería de software": 40
+    },
+    "document_type": {
+      "article": 105,
+      "thesis": 14
+    },
+    "source": {
+      "ALICIA / UNI-Tesis": 14,
+      "OpenAlex": 105
+    },
+    "language": {
+      "en": 105,
+      "es": 14
+    }
+  },
+  "without_abstract": 73,
+  "retrieval_text": "title + abstract + keywords (available fields only)"
+}

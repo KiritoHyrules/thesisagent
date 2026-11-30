@@ -1,0 +1,215 @@
+{
+  "corpus_version": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba",
+  "purpose": "I2 development examples; not holdout or human-rated evaluation",
+  "cases": [
+    {
+      "case_id": "I2_DEV_01",
+      "query": "aprendizaje automático detección anomalías",
+      "results": [
+        {
+          "document_id": "D15f9b83c20e9985d",
+          "title": "Modelo de aprendizaje automático para detectar anomalías en un transformador de una empresa de distribución eléctrica",
+          "year": 2024,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_8d15d12f58bc430d9fc3453909046b7f",
+          "score": 0.3606585175449203
+        },
+        {
+          "document_id": "D6f090b10a13b4946",
+          "title": "Validación de las técnicas de aprendizaje automático en el lenguaje de programación en R para mejorar los modelos de pronóstico de producción - Noroeste Peruano",
+          "year": 2025,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_49f198bff6e49224b661a74e0f25a39e",
+          "score": 0.14881800235904874
+        },
+        {
+          "document_id": "D4fcc9de68bc38d6d",
+          "title": "Estimación de la vulnerabilidad sísmica multiescenarios de viviendas de albañilería confinada no ingenieril utilizando Machine Learning",
+          "year": 2023,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_7cfab06af1b111bfcfe2624b41854c97",
+          "score": 0.11633180882745416
+        },
+        {
+          "document_id": "Da9c22be7e370255f",
+          "title": "Construcción de un modelo predictivo de productividad de las palas aplicando el aprendizaje automático Random Forest Regressor de Machine Learning",
+          "year": 2023,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_c9eb82f10aee45be53265d072cdf48b1",
+          "score": 0.10828065999662466
+        },
+        {
+          "document_id": "D622b1aae890b9e98",
+          "title": "Diseño del proceso de validación de un modelo predictivo con metodología XGBoost para predicción de ingresos de personas naturales con información limitada en el sistema financiero",
+          "year": 2022,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_ebc0a2ff1ea3622df5bd66cceee96c79",
+          "score": 0.09583935563820525
+        }
+      ],
+      "topic_stats": {
+        "query": "aprendizaje automático detección anomalías",
+        "filter": "cosine_similarity > 0; all matches, not top-k",
+        "matched_count": 7,
+        "denominator": 119,
+        "match_fraction": 0.058823529411764705,
+        "topics": {
+          "Analítica de datos": 1,
+          "IA": 6
+        },
+        "corpus_version": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba"
+      },
+      "human_relevance": "PENDING"
+    },
+    {
+      "case_id": "I2_DEV_02",
+      "query": "minería de datos predicción",
+      "results": [
+        {
+          "document_id": "D6f090b10a13b4946",
+          "title": "Validación de las técnicas de aprendizaje automático en el lenguaje de programación en R para mejorar los modelos de pronóstico de producción - Noroeste Peruano",
+          "year": 2025,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_49f198bff6e49224b661a74e0f25a39e",
+          "score": 0.27778265154338017
+        },
+        {
+          "document_id": "De7c1aa25b8fa10f3",
+          "title": "Optimización analítica en la distribución de Leads con oferta Pymes a los ejecutivos de negocio de un banco",
+          "year": 2025,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_3ac7d84318ad7d92b05c0cf514751d47",
+          "score": 0.23880629288471883
+        },
+        {
+          "document_id": "Dfc9253424f09d11a",
+          "title": "Modelo de inteligencia de negocios basado en minería de opinión sobre redes sociales para la mejora del servicio al cliente en una empresa corredora de seguros en el Perú",
+          "year": 2023,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_8126ea78d026f99dd83cc676367e55b5",
+          "score": 0.13113722820974133
+        },
+        {
+          "document_id": "D622b1aae890b9e98",
+          "title": "Diseño del proceso de validación de un modelo predictivo con metodología XGBoost para predicción de ingresos de personas naturales con información limitada en el sistema financiero",
+          "year": 2022,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_ebc0a2ff1ea3622df5bd66cceee96c79",
+          "score": 0.10253617178109711
+        },
+        {
+          "document_id": "D1cafea3de8b77c97",
+          "title": "Una herramienta de análisis estadístico para la investigación agrícola",
+          "year": 2009,
+          "abstract": null,
+          "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_040fb3efeacd4054005f88d001cb6f49",
+          "score": 0.07265375229507526
+        }
+      ],
+      "topic_stats": {
+        "query": "minería de datos predicción",
+        "filter": "cosine_similarity > 0; all matches, not top-k",
+        "matched_count": 14,
+        "denominator": 119,
+        "match_fraction": 0.11764705882352941,
+        "topics": {
+          "Analítica de datos": 2,
+          "IA": 7,
+          "Ingeniería de software": 5
+        },
+        "corpus_version": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba"
+      },
+      "human_relevance": "PENDING"
+    },
+    {
+      "case_id": "I2_DEV_03",
+      "query": "software engineering testing",
+      "results": [
+        {
+          "document_id": "D67f167fa52ee9b3b",
+          "title": "Software Engineering for AI-Based Systems: A Survey",
+          "year": 2022,
+          "abstract": null,
+          "url": "https://openalex.org/W3159933051",
+          "score": 0.2681786806575246
+        },
+        {
+          "document_id": "D1c20b1b733541abc",
+          "title": "Toward a Quantum Software Engineering",
+          "year": 2021,
+          "abstract": null,
+          "url": "https://openalex.org/W3126913938",
+          "score": 0.24899230371719266
+        },
+        {
+          "document_id": "D220763b91584498c",
+          "title": "Mathematical and Software Engineering",
+          "year": 2020,
+          "abstract": null,
+          "url": "https://openalex.org/W3044388480",
+          "score": 0.23323781730725757
+        },
+        {
+          "document_id": "Da777f8aa4f9f5008",
+          "title": "Quantum software engineering and potential of quantum computing in software engineering research: a review",
+          "year": 2025,
+          "abstract": null,
+          "url": "https://openalex.org/W4408081570",
+          "score": 0.19480869952334917
+        },
+        {
+          "document_id": "D183696b8e043938f",
+          "title": "Agents in software engineering: survey, landscape, and vision",
+          "year": 2025,
+          "abstract": null,
+          "url": "https://openalex.org/W4413033636",
+          "score": 0.18118366889421153
+        }
+      ],
+      "topic_stats": {
+        "query": "software engineering testing",
+        "filter": "cosine_similarity > 0; all matches, not top-k",
+        "matched_count": 47,
+        "denominator": 119,
+        "match_fraction": 0.3949579831932773,
+        "topics": {
+          "Analítica de datos": 1,
+          "IA": 6,
+          "Ingeniería de software": 40
+        },
+        "corpus_version": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba"
+      },
+      "human_relevance": "PENDING"
+    },
+    {
+      "case_id": "I2_OOV",
+      "query": "zzqxyvvuun",
+      "results": [],
+      "topic_stats": {
+        "query": "zzqxyvvuun",
+        "filter": "cosine_similarity > 0; all matches, not top-k",
+        "matched_count": 0,
+        "denominator": 119,
+        "match_fraction": 0.0,
+        "topics": {},
+        "corpus_version": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba"
+      },
+      "human_relevance": "PENDING"
+    },
+    {
+      "case_id": "I2_EMPTY",
+      "query": "",
+      "results": [],
+      "topic_stats": {
+        "query": "",
+        "filter": "cosine_similarity > 0; all matches, not top-k",
+        "matched_count": 0,
+        "denominator": 119,
+        "match_fraction": 0.0,
+        "topics": {},
+        "corpus_version": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba"
+      },
+      "human_relevance": "PENDING"
+    }
+  ]
+}

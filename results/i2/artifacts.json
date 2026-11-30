@@ -1,0 +1,31 @@
+{
+  "status": "draft_I2_pending_team_and_teacher_template",
+  "visual_review": "All 5 paper pages and 9 presentation slides inspected after LibreOffice PDF export",
+  "exporter": "LibreOffice 26.2.7",
+  "artifacts": [
+    {
+      "path": "deliverables/paper/I2_borrador.docx",
+      "bytes": 112264,
+      "sha256": "5979abd3a612c71cb127bb7cfd65151c8a4f0c1526d1038eaccc9f64b29779f8"
+    },
+    {
+      "path": "deliverables/paper/I2_borrador.pdf",
+      "bytes": 167612,
+      "sha256": "95bc44f74a5d992a18328cc8cbc3e3293455d071b0e25b204b232ef83c78a1c7",
+      "pages": 5
+    },
+    {
+      "path": "deliverables/presentation/I2_borrador.pptx",
+      "bytes": 49900,
+      "sha256": "d4ff80caea44e7cf6605877f8a37087b394d3797b79e15e3eec70c218b8c4b27"
+    },
+    {
+      "path": "deliverables/presentation/I2_borrador.pdf",
+      "bytes": 85862,
+      "sha256": "60989282a49bbfdc4419dbf934ab49ca455cbc50d9635b3c30836535dbc2c5b9",
+      "pages": 9
+    }
+  ],
+  "native_charts": 2,
+  "speaker_note_slides": 9
+}
