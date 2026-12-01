@@ -189,17 +189,19 @@ def run_dialogue(request, task, evidence, *, config, client, min_pairs=1, budget
     agents = {}
     for role, role_type in (("coordinator", RoleType.USER), ("analyst", RoleType.ASSISTANT)):
         system = prompts.from_dict({"task": task["research_interest"]}, (role, role_type)).content
+
+        def make_generate(sys_prompt):
+            def generate(_recipient, messages=None, sender=None, config=None):
+                budget.stage = "autogen_reply_callback"
+                return True, backend.run([
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": messages[-1]["content"] if messages else ""},
+                ]).choices[0].message.content
+            return generate
+
         agent = AssistantAgent(role, system_message=system, llm_config=False,
                                code_execution_config=False, human_input_mode="NEVER")
-
-        def generate(_recipient, messages=None, sender=None, config=None):
-            budget.stage = "autogen_reply_callback"
-            return True, backend.run([
-                {"role": "system", "content": system},
-                {"role": "user", "content": messages[-1]["content"] if messages else ""},
-            ]).choices[0].message.content
-
-        agent.register_reply([AssistantAgent], generate, config=system)
+        agent.register_reply([AssistantAgent], make_generate(system), config=system)
         agents[role] = agent
 
     def reply(turn):

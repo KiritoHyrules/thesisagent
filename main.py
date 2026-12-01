@@ -21,7 +21,7 @@ def main():
     args = parser.parse_args()
     client = _build_client()
     result = run_pipeline({"request_id": "CLI", "query": args.query, "career": None, "skills": [], "months": None, "data_constraints": []}, config={"client": client})
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
 
 
 if __name__ == "__main__":

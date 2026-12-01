@@ -17,7 +17,7 @@ _DEFAULT_CONFIG = {
     "max_seconds": 180,
     "max_pairs": 2,
     "min_pairs": 1,
-    "model": "gemini-2.0-flash",
+    "model": "gemini-3.1-flash-lite",
     "project_rate_limit_candidate": {"min_request_spacing_seconds": 5},
 }
 
@@ -177,6 +177,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 try:
                     corr_result = run_dialogue(request, task, evidence, config=config, client=client, min_pairs=config.get("min_pairs", 1), budget=budget)
                     session = corr_result.get("session", session)
+                    llm_calls = corr_result.get("llm_calls", llm_calls)
                     draft = _build_draft(task, session, evidence)
                 except Exception as exc:  # noqa: BLE001
                     diagnostic = {"error_type": type(exc).__name__, "message": str(exc)}
@@ -215,6 +216,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 f.write(json.dumps({"event": "task_spec", "task": task}, ensure_ascii=False) + "\n")
                 f.write(json.dumps({"event": "evidence", "documents": len(evidence.get("documents") or [])}, ensure_ascii=False) + "\n")
                 f.write(json.dumps({"event": "validation", "status": validation.get("status")}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"event": "camel.turn", "turn": camel_turn}, ensure_ascii=False) + "\n")
         except OSError:
             trace_path = None
 
