@@ -1,5 +1,5 @@
 {
-  "status": "PENDING_A03",
+  "status": "RATIFIED_A03",
   "python_candidate": "3.12",
   "framework_candidate": "AutoGen 0.2",
   "camel_mode": "official_library",

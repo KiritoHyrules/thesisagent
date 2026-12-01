@@ -1,6 +1,6 @@
 risk_id,gate,owner,risk,severity,probability,control,card,status,evidence,residual_risk,decision,reviewer
-R01,Q1,I1,API inaccesible o cuota insuficiente,A,M,PoC real; ajustar lote y proveedor antes de congelar,A01,OPEN,,,,
-R02,Q1,I1,Dependencias incompatibles entre máquinas locales,A,M,"Imports, pip check, smoke local cruzado; contingencia CAMEL explícita",A01/E01,OPEN,,,,
+R01,Q1,I1,API inaccesible o cuota insuficiente,A,M,PoC real; ajustar lote y proveedor antes de congelar,A01,OPEN,"PR #19: 6 HTTP 200 en Gemini Free Tier; cuota confirmada en A03: 15 RPM / 250000 TPM de entrada / 500 RPD. Saldo pendiente antes de V03.",M,,
+R02,Q1,I1,Dependencias incompatibles entre máquinas locales,A,M,"Imports, pip check, smoke local cruzado; contingencia CAMEL explícita",A01/E01,OPEN,"PR #21: lock común de 73 paquetes y 27 pruebas sin fallos en Windows CPython 3.12.16 y 3.12.10. Validación multiplataforma pendiente.",M,,
 R03,Q2,I2,Fuentes sin resúmenes o acceso reproducible,A,M,Muestrear y registrar cobertura; limitar alcance,D01/D02,OPEN,,,,
 R04,Q2,I2,Duplicados o datos bibliográficos falsos,A,M,"IDs únicos, dedupe y verificación de procedencia",D02,OPEN,,,,
 R05,Q3,I1,Role flipping o bucles,A,M,"Parser, límites, trazas y pruebas inyectadas",M01/M03,OPEN,,,,
