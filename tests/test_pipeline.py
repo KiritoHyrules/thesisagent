@@ -650,7 +650,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIsNone(result["task"])
         self.assertIn("documents", result["evidence"])
 
-    def test_real_roles_consume_semantic_findings_and_correct_the_proposal(self):
+    def _run_semantic_audit_flow(self, final_reply, *, max_calls=18):
         import httpx
         from openai import OpenAI
         from src.m01 import BASE_URL
@@ -671,16 +671,19 @@ class PipelineTests(unittest.TestCase):
             instructions, _analyst_proposal_turn(initial).content, "<CAMEL_TASK_DONE>",
             json.dumps({"findings": [finding]}),
             instructions, _analyst_proposal_turn(revised).content, "<CAMEL_TASK_DONE>",
-            '{"findings":[]}',
+            final_reply,
         ))
         messages = []
         now = [0.0]
 
         def respond(req):
             messages.append(json.loads(req.content)["messages"])
+            content = next(replies)
+            if isinstance(content, Exception):
+                raise content
             return httpx.Response(200, json={
                 "id": "offline", "object": "chat.completion", "created": 0, "model": "gemini-3.1-flash-lite",
-                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": next(replies)}}],
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
             })
 
         with tempfile.TemporaryDirectory() as td, OpenAI(
@@ -689,11 +692,16 @@ class PipelineTests(unittest.TestCase):
         ) as client:
             result = run_pipeline(request, config={
                 "data_engine": self.engine, "client": client, "results_dir": td,
+                "max_calls": max_calls,
                 "rate_limiter": ev.SharedRateLimiter(
                     clock=lambda: now[0], sleep_fn=lambda delay: now.__setitem__(0, now[0] + delay),
                 ),
             })
             events = [json.loads(line) for line in Path(result["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        return result, messages, events, initial, revised
+
+    def test_real_roles_consume_semantic_findings_and_correct_the_proposal(self):
+        result, messages, events, initial, revised = self._run_semantic_audit_flow('{"findings":[]}')
         self.assertEqual(result["status"], "SUCCESS", result["limitations"])
         self.assertEqual(len(messages), 9)
         self.assertEqual(result["metrics"]["llm_calls"], 9)
@@ -708,6 +716,39 @@ class PipelineTests(unittest.TestCase):
         }], ["REVISE", "PASS"])
         for role in M02_FUNCTIONAL_ROLES:
             self.assertTrue(result["roles"][role]["active"], role)
+
+    def test_final_semantic_audit_accepts_one_json_fence_without_extra_calls(self):
+        result, messages, events, _, _ = self._run_semantic_audit_flow('```json\n{"findings":[]}\n```')
+        self.assertEqual(result["status"], "SUCCESS")
+        self.assertEqual(result["validation"]["status"], "PASS")
+        self.assertEqual(len(messages), 9)
+        self.assertEqual([e["status"] for e in events if e["event_type"] == "validation.semantic"],
+                         ["completed", "completed"])
+
+    def test_final_semantic_audit_failures_remain_blocking_and_sanitized(self):
+        cases = (
+            ("  ", "empty_response", 9),
+            ("{private-response-marker", "invalid_json", 9),
+            ('{"findings":[],"findings":[{"message":"private-response-marker"}]}', "invalid_json", 9),
+            ('{"findings":[{"message":"private-response-marker"}]}', "invalid_schema", 9),
+            (RuntimeError("private-response-marker"), "local_exception", 9),
+            ('{"findings":[]}', "budget_exhausted", 8),
+        )
+        for response, reason, calls in cases:
+            with self.subTest(reason=reason):
+                result, messages, events, _, _ = self._run_semantic_audit_flow(response, max_calls=calls)
+                self.assertEqual(result["status"], "PARTIAL")
+                self.assertEqual(result["validation"]["status"], "REVISE")
+                self.assertEqual([f["code"] for f in result["validation"]["findings"]],
+                                 ["SEMANTIC_AUDIT_UNAVAILABLE"])
+                self.assertEqual(len(messages), calls)
+                self.assertEqual(result["metrics"]["llm_calls"], calls)
+                self.assertEqual(result["metrics"]["sessions"], 2)
+                audit = [e for e in events if e["event_type"] == "validation.semantic"][-1]
+                self.assertEqual(audit["session_id"], "S2")
+                self.assertEqual(audit["status"], "FAILED")
+                self.assertEqual(audit["diagnostic"]["reason"], reason)
+                self.assertNotIn("private-response-marker", json.dumps(events) + result["report"])
 
     def test_integrated_dev01_m02_m03_v01_v02_offline_flow(self):
         """Full offline integration over real DEV01, real V01 rules, real corpus, M02+M03 and V02 scoring."""

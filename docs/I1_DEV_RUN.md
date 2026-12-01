@@ -36,3 +36,10 @@ authorized references, and a report that passes the final integrity control.
 Check that the plan fits 16 weeks and the S/0 budget. Record `PARTIAL` as such if relevant
 coverage is missing; a technical failure is not live acceptance. Check the
 trace for actual role outputs and remain within the A03 execution budget.
+
+If `validation.semantic` fails, inspect its `diagnostic.reason`:
+`empty_response`, `invalid_json`, `invalid_schema`, `local_exception`,
+`provider_error`, or `budget_exhausted`. The diagnostic contains the phase,
+stage, exception class and HTTP status when available, not the provider text.
+An unavailable audit stays critical; do not interpret it as a verdict on the
+proposal or rerun automatically.

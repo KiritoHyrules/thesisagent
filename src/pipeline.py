@@ -10,7 +10,7 @@ import unicodedata
 from typing import Any
 
 from src.agents import CloseReason
-from src.m01 import audit_proposal, run_dialogue, specify_task
+from src.m01 import audit_proposal, run_dialogue, semantic_audit_diagnostic, specify_task
 from src.m02_evidence import build_evidence
 from src.validation import grounding_hints, merge_llm_review, validate_proposal
 
@@ -951,18 +951,21 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         )
 
     def validate_current(draft, *, dialogue_ok):
-        nonlocal llm_calls, tokens_reported, attempts
+        nonlocal llm_calls, tokens_reported, attempts, diagnostic
         deterministic = roles.execute("validation", _validate_extracted_draft, draft, task, evidence, rules)
         if budget is None or not dialogue_ok or not draft.get("selected"):
             return deterministic
         audit_status = "completed"
+        audit_failure = None
         try:
             review = roles.execute(
                 "validation", audit_proposal, _sanitized_draft_snapshot(draft), task, evidence,
                 config=config, budget=budget,
             )
-        except Exception:
+        except Exception as exc:
             audit_status = "FAILED"
+            audit_failure = semantic_audit_diagnostic(budget, exc)
+            diagnostic = audit_failure
             review = {"findings": [{
                 "code": "SEMANTIC_AUDIT_UNAVAILABLE", "severity": "CRITICAL", "field": "selected",
                 "message": "The independent semantic audit did not return a valid result.",
@@ -976,8 +979,12 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         _emit_trace(
             stage="validation", session_id=active_session_id,
             sender="validation", receiver="user_proxy", event_type="validation.semantic",
-            summary=f"Independent review returned {len(review['findings'])} finding(s)",
+            summary=(
+                "Independent review failed; no audit verdict admitted"
+                if audit_failure else f"Independent review returned {len(review['findings'])} finding(s)"
+            ),
             status=audit_status,
+            extra={"diagnostic": audit_failure} if audit_failure else None,
         )
         return merged
 

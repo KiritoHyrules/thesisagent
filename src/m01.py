@@ -1,6 +1,7 @@
 """M01 walking skeleton: CAMEL prompts/backend, AutoGen delivery, shared budget."""
 
 import json
+import re
 import time
 from types import SimpleNamespace
 
@@ -20,6 +21,41 @@ _BACKOFF_SECONDS = (5, 10)
 
 class EmptyCompletionError(ValueError):
     """The response contains no usable text for the current role."""
+
+
+class SemanticAuditOutputError(ValueError):
+    """An audit response cannot be admitted."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _audit_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise SemanticAuditOutputError("invalid_json")
+    return result
+
+
+def _reject_audit_constant(_value):
+    raise SemanticAuditOutputError("invalid_json")
+
+
+def semantic_audit_diagnostic(budget, error):
+    from openai import APIError
+
+    if isinstance(error, EmptyCompletionError):
+        reason = "empty_response"
+    elif isinstance(error, SemanticAuditOutputError):
+        reason = error.reason
+    elif budget.reason in (CloseReason.CALL_LIMIT, CloseReason.TIME_LIMIT):
+        reason = "budget_exhausted"
+    elif isinstance(error, APIError):
+        reason = "provider_error"
+    else:
+        reason = "local_exception"
+    return {"reason": reason, **_capture_diagnostic(budget, error, phase="semantic_audit", role="validation")}
 
 
 def _is_retryable_provider_error(error: Exception) -> bool:
@@ -224,6 +260,8 @@ def _create_camel_backend(budget: _Budget, config: dict):
 
 def audit_proposal(draft, task, evidence, *, config, budget):
     """Ask an independent reviewer for findings using the existing run budget."""
+    budget.stage = "audit_setup"
+    budget.http_status = None
     text = _complete_with_backend(
         _create_camel_backend(budget, config), budget,
         "Independently audit this thesis proposal for evidence support, methodological coherence, "
@@ -233,7 +271,19 @@ def audit_proposal(draft, task, evidence, *, config, budget):
         "Use an empty list if there are no findings.",
         json.dumps({"draft": draft, "task": task, "evidence": evidence}, ensure_ascii=False),
     )
-    review = json.loads(text)
+    if budget._now() >= budget.deadline:
+        budget.reason = CloseReason.TIME_LIMIT
+        raise TimeoutError(CloseReason.TIME_LIMIT)
+    budget.stage = "audit_decode"
+    text = text.strip()
+    fence = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", text, re.IGNORECASE | re.DOTALL)
+    if fence:
+        text = fence[1]
+    try:
+        review = json.loads(text, object_pairs_hook=_audit_object, parse_constant=_reject_audit_constant)
+    except json.JSONDecodeError:
+        raise SemanticAuditOutputError("invalid_json") from None
+    budget.stage = "audit_schema"
     findings = review.get("findings") if isinstance(review, dict) else None
     if not isinstance(findings, list) or any(
         not isinstance(finding, dict)
@@ -242,7 +292,7 @@ def audit_proposal(draft, task, evidence, *, config, budget):
         or finding["severity"] not in ("CRITICAL", "WARNING", "INFO")
         for finding in findings
     ):
-        raise ValueError("Invalid semantic audit response")
+        raise SemanticAuditOutputError("invalid_schema")
     return review
 
 
