@@ -204,6 +204,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     if validation.get("status") not in (None, "PASS"):
         limitations.append(f"Validación: {validation.get('status')}")
 
+    camel_turn = draft.get("camel_turn") if isinstance(draft, dict) else None
+
     # trace_path: generate trace.jsonl
     trace_path = None
     results_dir = config.get("results_dir")
@@ -219,8 +221,6 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 f.write(json.dumps({"event": "camel.turn", "turn": camel_turn}, ensure_ascii=False) + "\n")
         except OSError:
             trace_path = None
-
-    camel_turn = draft.get("camel_turn") if isinstance(draft, dict) else None
     run_result = {
         "run_id": request.get("request_id"),
         "request_id": request.get("request_id"),

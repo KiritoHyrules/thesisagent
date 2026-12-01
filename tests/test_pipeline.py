@@ -57,6 +57,27 @@ class PipelineTests(unittest.TestCase):
 
     @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
     @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
+    def test_trace_jsonl_events(self, _spec, _diag):
+        import os, tempfile, json
+        with tempfile.TemporaryDirectory() as td:
+            result = run_pipeline(
+                {"request_id": "RTR", "query": "q", "career": None, "skills": [], "months": 4, "data_constraints": []},
+                config={"corpus_path": "data/documents.csv", "client": object(), "results_dir": td},
+            )
+            self.assertIsNotNone(result["trace_path"])
+            self.assertTrue(os.path.exists(result["trace_path"]))
+            events = []
+            with open(result["trace_path"], encoding="utf-8") as f:
+                for line in f:
+                    events.append(json.loads(line))
+            names = [e["event"] for e in events]
+            self.assertIn("task_spec", names)
+            self.assertIn("evidence", names)
+            self.assertIn("validation", names)
+            self.assertIn("camel.turn", names)
+
+    @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
+    @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
     def test_needs_clarification_status(self, _spec, _diag):
         task = _fake_task()
         task["clarification_questions"] = ["¿Cuál es el dataset?"]
