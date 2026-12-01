@@ -1,0 +1,8 @@
+{
+  "judgments_farid.json": "809254be3b9597da90e595139e29f1b78ee82e7a553124d9dff0b1de02d7d4db",
+  "source_evidence.json": "81e5bcf10c0ef3673f5105b12f57c1c47f2c0a41095616e293bcf23ae96efa74",
+  "metrics.json": "a9375fc3a3e805afc2eeaea9dc96318926a52b92ef8220759d5c71f7457e9ded",
+  "i3_blank_template.json": "04f879c94f4d176d7c72e51852a38deba7b715c7a132fa594d272e45ac369a64",
+  "README.md": "9fc6881b7c699ad5a2f527fb84da6f983a3f230852f78624b35fdb3ed7f6886b",
+  "../../../scripts/verify_i2_relevance.py": "350384aa6098cb48996356b35a32c234407da1e5c57dc18de30e942febe2e8fb"
+}

@@ -1,0 +1,50 @@
+{
+  "reviewed_on": "2026-12-01",
+  "purpose": "Assistant evidence notes for human review; original human judgments remain unchanged. Not holdout or independent I3 evaluation.",
+  "cases": [
+    {
+      "case_id": "I2_DEV_02",
+      "rank": 2,
+      "document_id": "De7c1aa25b8fa10f3",
+      "source": "https://alicia.concytec.gob.pe/vufind/index.php/Record/UUNI_3ac7d84318ad7d92b05c0cf514751d47",
+      "evidence": "El sumario describe un árbol de clasificación para segmentar clientes por propensión a adquirir productos; Round Robin distribuye los leads.",
+      "human_confirmation_status": "confirmed_in_chat_by_I2-Farid"
+    },
+    {
+      "case_id": "I2_DEV_02",
+      "rank": 3,
+      "document_id": "Dfc9253424f09d11a",
+      "source": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_8126ea78d026f99dd83cc676367e55b5",
+      "evidence": "La descripción especifica clasificación de comentarios y análisis de sentimientos positivos, negativos o neutros. Confirma clasificación; no confirma pronóstico temporal.",
+      "interpretation_note": "Farid aclaró que la intención incluye clasificación predictiva y pronóstico, después de revisar el ranking inicial.",
+      "human_confirmation_status": "confirmed_in_chat_by_I2-Farid"
+    },
+    {
+      "case_id": "I2_DEV_03",
+      "rank": 2,
+      "document_id": "D1c20b1b733541abc",
+      "source": "https://www.researchgate.net/publication/350547529_Toward_a_Quantum_Software_Engineering",
+      "source_version": "Author-uploaded manuscript",
+      "evidence": "La sección Quantum programs testing aborda adaptación de pruebas clásicas y pruebas de mutación para aplicaciones cuánticas.",
+      "human_confirmation_status": "confirmed_in_chat_by_I2-Farid"
+    },
+    {
+      "case_id": "I2_DEV_03",
+      "rank": 4,
+      "document_id": "Da777f8aa4f9f5008",
+      "source": "https://arxiv.org/pdf/2502.08925",
+      "source_version": "Preprint",
+      "evidence": "La tabla 4, páginas 37–38 del PDF, revisa herramientas y métodos de pruebas cuánticas, entre ellos Quito, QuSBT y pruebas de mutación.",
+      "human_confirmation_status": "confirmed_in_chat_by_I2-Farid"
+    },
+    {
+      "case_id": "I2_DEV_03",
+      "rank": 5,
+      "document_id": "D183696b8e043938f",
+      "source": "https://arxiv.org/html/2409.09030v2",
+      "source_version": "Preprint v2, not the journal version indexed in corpus",
+      "evidence": "Discute agentes que actúan como probadores de código y el uso de técnicas de pruebas de software para identificar defectos en agentes.",
+      "human_confirmation_status": "confirmed_in_chat_by_I2-Farid"
+    }
+  ]
+}
