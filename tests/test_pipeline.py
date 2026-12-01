@@ -677,7 +677,7 @@ class PipelineTests(unittest.TestCase):
         now = [0.0]
 
         def respond(req):
-            messages.append(json.loads(req.content)["messages"])
+            messages.append(json.loads(req.content))
             content = next(replies)
             if isinstance(content, Exception):
                 raise content
@@ -701,10 +701,24 @@ class PipelineTests(unittest.TestCase):
         return result, messages, events, initial, revised
 
     def test_real_roles_consume_semantic_findings_and_correct_the_proposal(self):
-        result, messages, events, initial, revised = self._run_semantic_audit_flow('{"findings":[]}')
+        result, requests, events, initial, revised = self._run_semantic_audit_flow('{"findings":[]}')
+        messages = [request["messages"] for request in requests]
         self.assertEqual(result["status"], "SUCCESS", result["limitations"])
         self.assertEqual(len(messages), 9)
         self.assertEqual(result["metrics"]["llm_calls"], 9)
+        self.assertTrue(all(r["model"] == "gemini-3.1-flash-lite" for r in requests))
+        self.assertEqual([i for i, r in enumerate(requests) if "response_format" in r], [4, 8])
+        for i in (4, 8):
+            response_format = requests[i]["response_format"]
+            self.assertEqual(response_format["type"], "json_schema")
+            self.assertIs(response_format["json_schema"]["strict"], True)
+            schema = response_format["json_schema"]["schema"]
+            self.assertEqual(schema["required"], ["findings"])
+            findings = schema["properties"]["findings"]
+            self.assertEqual(findings["type"], "array")
+            item = findings["items"]
+            self.assertCountEqual(item["required"], ["code", "field", "severity", "message", "action"])
+            self.assertEqual(item["properties"]["severity"]["enum"], ["CRITICAL", "WARNING", "INFO"])
         self.assertIn("GR001", messages[1][-1]["content"])
         self.assertIn('"previous_findings"', messages[5][-1]["content"])
         self.assertIn("CLAIM_UNSUPPORTED", messages[5][-1]["content"])
