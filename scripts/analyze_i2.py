@@ -11,6 +11,8 @@ import pandas as pd
 from src.data_engine import DataEngine, FIELDS
 from scripts.collect_i2 import ROOT, write_json, write_csv
 
+RELEVANCE_FIELDS = ['case_id', 'query', 'rank', 'document_id', 'title', 'url',
+                    'relevant_0_or_1', 'evaluator', 'reason']
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -72,7 +74,7 @@ def main():
     write_json(out/'retrieval_examples.json', {'corpus_version': engine.corpus_version,
                'purpose': 'I2 development examples; not holdout or human-rated evaluation', 'cases': evidence})
     # Generated template is separate from a human's completed judgments; never overwrite them.
-    write_csv(out/'relevance_template.csv', list(review[0]), review)
+    write_csv(out/'relevance_template.csv', RELEVANCE_FIELDS, review)
     write_json(out/'environment.json', {'python': platform.python_version(), 'platform': platform.platform(),
                'packages': {name: importlib.metadata.version(name) for name in
                             ('scikit-learn', 'numpy', 'scipy', 'pandas', 'matplotlib', 'beautifulsoup4')}})

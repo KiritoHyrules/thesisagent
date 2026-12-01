@@ -1,6 +1,6 @@
 # I2 Datos y analítica
 
-Implementación local de Farid en `FaridBranch`. Es candidata a revisión, no una ratificación A03 ni una entrega integrada del sistema multiagente. Las firmas de `DataEngine` conservan el contrato del plan operativo. I1 e I3 siguen pendientes y sus módulos no se han modificado.
+Implementación de Farid en `FaridBranch`, presentada en PR #18. Es candidata a revisión, no una entrega integrada del sistema multiagente. Farid ratificó A03 en el issue #4 (comentario 7312940237). Las firmas de `DataEngine` conservan el contrato del plan operativo. A01 de I1 ya está integrada en main; A02 de I3 está en revisión en PR #20. Esta corrección no modifica sus módulos.
 
 ## Resultado del snapshot
 
@@ -22,7 +22,9 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-`requirements-i2.txt` identifica dependencias directas. El lock registra el entorno completo comprobado. No se modificó `requirements.txt` de I1; debe reconciliarse en A03. Los paquetes de generación de Word/PowerPoint son herramientas de autoría, no dependencias del sistema.
+`requirements-i2.txt` identifica dependencias directas. `requirements-i2.lock.txt` fija sus dependencias transitivas para Python 3.12. La revisión del 1 de diciembre alinea NumPy 1.26.4, pandas 2.3.3, SciPy 1.17.1 y Pillow 10.4.0 con A03; también baja ContourPy a 1.3.3 porque 1.4.0 exige NumPy 2. No se modificó `requirements.txt` de I1: I1 mantiene el lock común. Los paquetes de generación de Word/PowerPoint son herramientas de autoría, no dependencias del sistema.
+
+`results/i2/revision_2026-12-01/` registra una instalación nueva de 73 paquetes con AutoGen 0.2.40, CAMEL 0.2.80 y MCP 1.30.0, junto a I2. Es evidencia local de compatibilidad, no reemplaza el lock común de I1. Python local: 3.12.10; la comprobación de I1 fue con 3.12.16. La revisión conserva los datos, gráficos y documentos originales; las regeneraciones de verificación se hicieron en una carpeta temporal.
 
 La consulta y el EDA funcionan offline sobre el CSV entregado. Para obtener las fuentes de nuevo:
 
@@ -92,11 +94,12 @@ $env:RUNTIME_NODE_MODULES = "$i2Runtime/node/node_modules"
 
 Tras revisar las imágenes, copiar los PDF generados a sus respectivas carpetas de entrega. Los PDF actuales fueron producidos de esta forma. Los binarios de LibreOffice y los archivos temporales permanecen en `.local/`, fuera de Git.
 
-Los CSV de datos conservan sus bytes mediante `.gitattributes`, para que la conversión automática de saltos de línea de Git no invalide el hash entre sistemas operativos. Los 19 tests pasaron y `pip check` no encontró dependencias incompatibles.
+Los CSV de datos conservan sus bytes mediante `.gitattributes`, para que la conversión automática de saltos de línea de Git no invalide el hash entre sistemas operativos. En la revisión pasaron 20 tests y `pip check` no encontró dependencias incompatibles. El test nuevo ejecuta el EDA con un corpus sintético válido sin coincidencias: la plantilla conserva sus cabeceras, no tiene filas y los cuatro gráficos se generan. Los 19 tests y el entorno del snapshot inicial permanecen como evidencia histórica.
 
 ## Pendientes de cierre del equipo
 
-- A03: ratificar versiones, interfaces y muestreo con el equipo.
+- A03: ratificación personal de Farid publicada; registro en `results/decisions/I2_PENDING_A03.md`. Falta que el coordinador integre los acuerdos y fije la congelación experimental.
+- PR #20: alinear la especificación con A03 antes de aprobar; observaciones en `results/decisions/I2_REVISION_PR20.md`.
 - D01–D04: revisión por otro integrante y merge; no se marcaron Done.
 - Relevancia: etiquetas humanas, Precision@5 y eventual ajuste usando solo desarrollo.
 - E02/E03: plantilla y enunciado originales, aportes I1/I3, experimento V03 y revisión cruzada. Los archivos actuales son borradores de I2, no la entrega final LACCEI.
