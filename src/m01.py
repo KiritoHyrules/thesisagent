@@ -23,7 +23,7 @@ class EmptyCompletionError(ValueError):
 
 
 class _Budget:
-    def __init__(self, client, *, calls, seconds, spacing):
+    def __init__(self, client, *, calls, seconds, spacing, rate_limiter=None):
         self.client = client
         self.max_calls = calls
         self.deadline = time.monotonic() + seconds
@@ -34,6 +34,7 @@ class _Budget:
         self.reason = None
         self.stage = "provider_request"
         self.http_status = None
+        self.rate_limiter = rate_limiter
 
     def create(self, **kwargs):
         self.stage = "provider_request"
@@ -56,14 +57,25 @@ class _Budget:
         if self.reason is not None:
             raise TimeoutError(self.reason)
         now = time.monotonic()
-        if now < self.next_start:
-            time.sleep(self.next_start - now)
-        now = time.monotonic()
-        if now >= self.deadline:
-            self.reason = CloseReason.TIME_LIMIT
-            raise TimeoutError(self.reason)
+        if self.rate_limiter is not None:
+            wait = self.rate_limiter.compute_wait_seconds(now)
+            if now + wait >= self.deadline:
+                self.reason = CloseReason.TIME_LIMIT
+                raise TimeoutError(self.reason)
+            if wait > 0:
+                self.rate_limiter.sleep_fn(wait)
+                now = time.monotonic()
+            self.rate_limiter.record_call(now)
+        else:
+            if now < self.next_start:
+                time.sleep(self.next_start - now)
+                now = time.monotonic()
+            if now >= self.deadline:
+                self.reason = CloseReason.TIME_LIMIT
+                raise TimeoutError(self.reason)
         self.calls += 1
-        self.next_start = now + self.spacing
+        if self.rate_limiter is None:
+            self.next_start = now + self.spacing
         status = None
         error_type = None
         try:
@@ -109,6 +121,7 @@ def specify_task(request, *, config, client):
     budget = _Budget(
         client, calls=min(18, config["max_calls"]), seconds=min(180, config["max_seconds"]),
         spacing=max(5, config["project_rate_limit_candidate"]["min_request_spacing_seconds"]),
+        rate_limiter=config.get("rate_limiter"),
     )
     facade = SimpleNamespace(chat=SimpleNamespace(completions=budget))
     from camel.models import ModelFactory
@@ -157,6 +170,7 @@ def run_dialogue(request, task, evidence, *, config, client, min_pairs=1, budget
         budget = _Budget(
             client, calls=min(18, config["max_calls"]), seconds=min(180, config["max_seconds"]),
             spacing=max(5, config["project_rate_limit_candidate"]["min_request_spacing_seconds"]),
+            rate_limiter=config.get("rate_limiter"),
         )
     facade = SimpleNamespace(chat=SimpleNamespace(completions=budget))
     from camel.models import ModelFactory

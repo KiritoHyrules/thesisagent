@@ -180,7 +180,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 llm_calls = result.get("llm_calls", 0)
                 attempts = result.get("attempts", [])
                 diagnostic = result.get("diagnostic")
-                turn_records = result.get("turn_records", [])
+                turn_records = list(result.get("turn_records", []))
             elif task is not None:
                 hints = grounding_hints(task, [], rules)
                 evidence = build_evidence(engine, task, grounding_hints=hints)
@@ -207,7 +207,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     corr_result = run_dialogue(request, task, evidence, config=config, client=client, min_pairs=config.get("min_pairs", 1), budget=budget)
                     session = corr_result.get("session", session)
                     llm_calls = corr_result.get("llm_calls", llm_calls)
-                    turn_records = corr_result.get("turn_records", turn_records)
+                    turn_records = turn_records + list(corr_result.get("turn_records", []))
                     draft = _build_draft(task, session, evidence, turn_records)
                 except Exception as exc:  # noqa: BLE001
                     diagnostic = {"error_type": type(exc).__name__, "message": str(exc)}
