@@ -138,7 +138,8 @@ def _fake_session():
         role="coordinator",
         content="Instruction: Formular DraftProposal estructurada con evidencia del corpus.\nInput: corpus recuperado.",
     )
-    analyst = _analyst_proposal_turn()
+    # This ID is in the real top five for the fixture query "aprendizaje".
+    analyst = _analyst_proposal_turn(_sample_proposal_payload(["D15f9b83c20e9985d"]))
     done = types.SimpleNamespace(role="coordinator", content="<CAMEL_TASK_DONE>")
     return SessionResult(CloseReason.LOCAL_CLOSE, 1, 3, (coord, analyst, done))
 
@@ -164,7 +165,8 @@ def _fake_dialogue_result(session_id="S1"):
         "diagnostic": None,
         "turn_records": [
             {"valid": True, "role": "coordinator", "sequence": 1, "status": "completed", "session_id": session_id},
-            {"valid": False, "role": "analyst", "sequence": 2, "status": "repeated", "session_id": session_id},
+            {"valid": True, "role": "analyst", "sequence": 2, "status": "completed", "session_id": session_id},
+            {"valid": True, "role": "coordinator", "sequence": 3, "status": "local_close", "session_id": session_id},
         ],
     }
 
@@ -243,7 +245,7 @@ class PipelineTests(unittest.TestCase):
                 self.assertGreaterEqual(evt["elapsed_ms"], 0)
 
             turn_events = [e for e in events if e["event_type"] == "camel.turn"]
-            self.assertEqual(len(turn_events), 2)
+            self.assertEqual(len(turn_events), 3)
             self.assertTrue(all(e["session_id"] == "S1" for e in turn_events))
 
     @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
@@ -647,6 +649,65 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result["status"], "PARTIAL")
         self.assertIsNone(result["task"])
         self.assertIn("documents", result["evidence"])
+
+    def test_real_roles_consume_semantic_findings_and_correct_the_proposal(self):
+        import httpx
+        from openai import OpenAI
+        from src.m01 import BASE_URL
+
+        request = {"request_id": "ROLES_HTTP", "query": "aprendizaje", "months": 4}
+        refs = [doc["document_id"] for doc in self.engine.retrieve(request["query"], k=5)]
+        initial = _sample_proposal_payload(refs)
+        revised = _sample_proposal_payload(refs)
+        revised["selected"]["objective"] = "Compare interpretable models on public academic records."
+        finding = {
+            "code": "CLAIM_UNSUPPORTED", "severity": "CRITICAL", "field": "selected.objective",
+            "message": "The objective overstates what the evidence supports.",
+            "action": "Limit the objective to a comparison on public academic records.",
+        }
+        instructions = "Instruction: Formulate a grounded proposal.\nInput: EvidencePack."
+        replies = iter((
+            json.dumps({k: _fake_task()[k] for k in ("research_interest", "scope", "unknowns", "clarification_questions")}),
+            instructions, _analyst_proposal_turn(initial).content, "<CAMEL_TASK_DONE>",
+            json.dumps({"findings": [finding]}),
+            instructions, _analyst_proposal_turn(revised).content, "<CAMEL_TASK_DONE>",
+            '{"findings":[]}',
+        ))
+        messages = []
+        now = [0.0]
+
+        def respond(req):
+            messages.append(json.loads(req.content)["messages"])
+            return httpx.Response(200, json={
+                "id": "offline", "object": "chat.completion", "created": 0, "model": "gemini-3.1-flash-lite",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": next(replies)}}],
+            })
+
+        with tempfile.TemporaryDirectory() as td, OpenAI(
+            api_key="offline", base_url=BASE_URL, max_retries=0,
+            http_client=httpx.Client(transport=httpx.MockTransport(respond)),
+        ) as client:
+            result = run_pipeline(request, config={
+                "data_engine": self.engine, "client": client, "results_dir": td,
+                "rate_limiter": ev.SharedRateLimiter(
+                    clock=lambda: now[0], sleep_fn=lambda delay: now.__setitem__(0, now[0] + delay),
+                ),
+            })
+            events = [json.loads(line) for line in Path(result["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(result["status"], "SUCCESS", result["limitations"])
+        self.assertEqual(len(messages), 9)
+        self.assertEqual(result["metrics"]["llm_calls"], 9)
+        self.assertIn("GR001", messages[1][-1]["content"])
+        self.assertIn('"previous_findings"', messages[5][-1]["content"])
+        self.assertIn("CLAIM_UNSUPPORTED", messages[5][-1]["content"])
+        self.assertIn(initial["selected"]["objective"], messages[4][-1]["content"])
+        self.assertIn(revised["selected"]["objective"], messages[8][-1]["content"])
+        self.assertIn(revised["selected"]["objective"], result["report"])
+        self.assertEqual([e["status"] for e in events if e["event_type"] in {
+            "validation.initial", "validation.final",
+        }], ["REVISE", "PASS"])
+        for role in M02_FUNCTIONAL_ROLES:
+            self.assertTrue(result["roles"][role]["active"], role)
 
     def test_integrated_dev01_m02_m03_v01_v02_offline_flow(self):
         """Full offline integration over real DEV01, real V01 rules, real corpus, M02+M03 and V02 scoring."""

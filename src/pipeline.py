@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -11,7 +10,7 @@ import unicodedata
 from typing import Any
 
 from src.agents import CloseReason
-from src.m01 import dispatch_authorized_tool, run_dialogue, specify_task
+from src.m01 import audit_proposal, run_dialogue, specify_task
 from src.m02_evidence import build_evidence
 from src.validation import grounding_hints, merge_llm_review, validate_proposal
 
@@ -25,17 +24,6 @@ M02_FUNCTIONAL_ROLES = (
     "report_generator",
 )
 M02_ALL_ROLES = ("user_proxy", *M02_FUNCTIONAL_ROLES)
-
-_ROLE_DESCRIPTIONS = {
-    "user_proxy": "Solicitudes humanas y ejecución de herramientas autorizadas sin código libre.",
-    "task_specifier": "Transforma consulta en TaskSpec separando restricciones y vacíos.",
-    "grounding": "Recupera reglas e indicios preventivos/correctivos verificables (V01).",
-    "coordinator": "AI User en díada CAMEL; emite instrucciones acotadas y cierre local.",
-    "data_analyst": "AI Assistant en díada CAMEL; analiza evidencia y formula DraftProposal.",
-    "validation": "Audita DraftProposal contra evidencia, plazo, reglas y campos bloqueantes.",
-    "report_generator": "Genera informe Markdown desde campos aprobados sin añadir hechos nuevos.",
-}
-
 
 def _load_project_config():
     try:
@@ -113,58 +101,26 @@ _PROPOSAL_TOP_KEYS = frozenset(
 _DOC_ID_RE = re.compile(r"\bD(?:[0-9]{4,}|[0-9a-fA-F]{8,})\b")
 
 
-class _ObservableRoleAgent:
-    """Lightweight observable agent fallback when pyautogen is not installed."""
-
-    def __init__(self, name: str, system_message: str):
-        self.name = name
-        self.system_message = system_message
-        self.code_execution_config = False
-        self.human_input_mode = "NEVER"
-        self.inbox: list[dict[str, Any]] = []
-
-    def send(self, message: str, recipient: "_ObservableRoleAgent", request_reply: bool = False, silent: bool = True) -> None:
-        recipient.inbox.append({"sender": self.name, "content": message})
-
-
-class _M02RoleBus:
-    """Observable registry and message bus for the 6 M02 functional roles + UserProxyAgent."""
+class _M02Roles:
+    """Dispatch role work and record activity separately from trace notifications."""
 
     def __init__(self) -> None:
-        self.backend = "local_protocol"
-        self.agents: dict[str, Any] = {}
         self.exchanges: list[dict[str, Any]] = []
+        self._active: set[str] = set()
         self._counts: dict[str, dict[str, int]] = {
             role: {"sent": 0, "received": 0} for role in M02_ALL_ROLES
         }
-        if importlib.util.find_spec("autogen") is not None:
-            try:
-                from autogen import ConversableAgent, UserProxyAgent
 
-                self.agents["user_proxy"] = UserProxyAgent(
-                    "user_proxy",
-                    llm_config=False,
-                    code_execution_config=False,
-                    human_input_mode="NEVER",
-                )
-                for role in M02_FUNCTIONAL_ROLES:
-                    self.agents[role] = ConversableAgent(
-                        role,
-                        system_message=_ROLE_DESCRIPTIONS[role],
-                        llm_config=False,
-                        code_execution_config=False,
-                        human_input_mode="NEVER",
-                    )
-                self.backend = "autogen"
-            except Exception:  # noqa: BLE001
-                self.agents.clear()
-                self.backend = "local_protocol"
+    def execute(self, role, handler, *args, **kwargs):
+        output = handler(*args, **kwargs)
+        self._active.add(role)
+        return output
 
-        if not self.agents:
-            for role in M02_ALL_ROLES:
-                self.agents[role] = _ObservableRoleAgent(role, _ROLE_DESCRIPTIONS[role])
+    def observe_turn(self, turn):
+        if turn.get("valid") is True:
+            self._active.add("data_analyst" if turn.get("role") == "analyst" else "coordinator")
 
-    def send_observable(
+    def record_exchange(
         self,
         *,
         sender: str,
@@ -179,20 +135,6 @@ class _M02RoleBus:
             self._counts[sender]["sent"] += 1
         if receiver in self._counts:
             self._counts[receiver]["received"] += 1
-        src_agent = self.agents.get(sender)
-        dst_agent = self.agents.get(receiver)
-        if src_agent is not None and dst_agent is not None:
-            msg = json.dumps(
-                {
-                    "stage": stage,
-                    "session_id": session_id,
-                    "event_type": event_type,
-                    "summary": summary,
-                    "status": status,
-                },
-                ensure_ascii=False,
-            )
-            src_agent.send(msg, dst_agent, request_reply=False, silent=True)
         self.exchanges.append(
             {
                 "seq": len(self.exchanges) + 1,
@@ -208,10 +150,8 @@ class _M02RoleBus:
 
     def dispatch_evidence(self, engine: Any, task: dict, *, grounding_hints_list: list[dict] | None = None) -> dict:
         """Execute authorized DataEngine retrieval via user_proxy (code_execution_config=False)."""
-        query = str(task.get("retrieval_query") or task.get("research_interest") or "").strip()
-        if query:
-            dispatch_authorized_tool(engine, {"tool": "retrieve", "query": query, "k": 5})
-        return build_evidence(engine, task, grounding_hints=grounding_hints_list or ())
+        return self.execute("user_proxy", build_evidence, engine, task,
+                            grounding_hints=grounding_hints_list or ())
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}
@@ -220,11 +160,15 @@ class _M02RoleBus:
             out[role] = {
                 "role": role,
                 "kind": "proxy" if role == "user_proxy" else "functional",
-                "backend": self.backend,
+                "backend": (
+                    "autogen" if role in {"coordinator", "data_analyst"}
+                    else "camel" if role in {"task_specifier", "validation"}
+                    else "local_protocol"
+                ),
                 "code_execution_config": False,
                 "sent": counts["sent"],
                 "received": counts["received"],
-                "active": (counts["sent"] + counts["received"]) > 0,
+                "active": role in self._active,
             }
         return out
 
@@ -802,7 +746,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     run_id = str(config.get("run_id") or request.get("request_id") or "RUN_UNKNOWN")
     engine = _get_engine(config)
     rules = _load_rules(config.get("rules_path"))
-    role_bus = _M02RoleBus()
+    roles = _M02Roles()
 
     trace_events: list[dict] = []
 
@@ -819,7 +763,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         record_role_exchange: bool = True,
     ) -> None:
         if record_role_exchange and (sender in M02_ALL_ROLES or receiver in M02_ALL_ROLES):
-            role_bus.send_observable(
+            roles.record_exchange(
                 sender=sender,
                 receiver=receiver,
                 stage=stage,
@@ -846,6 +790,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
 
     def _emit_turn_records(records: list[dict], session_id: str) -> None:
         for idx, rec in enumerate(records, 1):
+            roles.observe_turn(rec)
             role = rec.get("role") or "coordinator"
             sender = "coordinator" if role == "coordinator" else "data_analyst"
             receiver = "data_analyst" if role == "coordinator" else "coordinator"
@@ -901,7 +846,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
 
     if client is not None:
         try:
-            task, budget = specify_task(request, config=config, client=client)
+            task, budget = roles.execute("task_specifier", specify_task, request, config=config, client=client)
             if budget is not None:
                 llm_calls = budget.calls
                 tokens_reported = getattr(budget, "tokens_reported", None)
@@ -922,7 +867,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 status="completed" if task is not None else "FAILED",
             )
             if task is not None:
-                hints = grounding_hints(task, [], rules)
+                hints = roles.execute("grounding", grounding_hints, task, [], rules)
                 _emit_trace(
                     stage="grounding_preventive",
                     session_id=None,
@@ -933,7 +878,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     status="completed",
                     extra={"rule_ids": [h.get("rule_id") for h in hints if isinstance(h, dict)]},
                 )
-                evidence = role_bus.dispatch_evidence(engine, task, grounding_hints_list=hints)
+                evidence = roles.dispatch_evidence(engine, task, grounding_hints_list=hints)
                 _emit_trace(
                     stage="evidence_retrieval",
                     session_id=None,
@@ -1005,12 +950,43 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             status="skipped",
         )
 
+    def validate_current(draft, *, dialogue_ok):
+        nonlocal llm_calls, tokens_reported, attempts
+        deterministic = roles.execute("validation", _validate_extracted_draft, draft, task, evidence, rules)
+        if budget is None or not dialogue_ok or not draft.get("selected"):
+            return deterministic
+        audit_status = "completed"
+        try:
+            review = roles.execute(
+                "validation", audit_proposal, _sanitized_draft_snapshot(draft), task, evidence,
+                config=config, budget=budget,
+            )
+        except Exception:
+            audit_status = "FAILED"
+            review = {"findings": [{
+                "code": "SEMANTIC_AUDIT_UNAVAILABLE", "severity": "CRITICAL", "field": "selected",
+                "message": "The independent semantic audit did not return a valid result.",
+                "action": "Repeat the run with an available reviewer and sufficient budget.",
+            }]}
+        finally:
+            llm_calls = budget.calls
+            tokens_reported = budget.tokens_reported
+            attempts = list(budget.attempts)
+        merged = merge_llm_review(deterministic, review)
+        _emit_trace(
+            stage="validation", session_id=active_session_id,
+            sender="validation", receiver="user_proxy", event_type="validation.semantic",
+            summary=f"Independent review returned {len(review['findings'])} finding(s)",
+            status=audit_status,
+        )
+        return merged
+
     validation_initial: dict = {}
     validation_final: dict = {}
     if task is not None:
         if evidence is None:
-            hints = grounding_hints(task, [], rules)
-            evidence = role_bus.dispatch_evidence(engine, task, grounding_hints_list=hints)
+            hints = roles.execute("grounding", grounding_hints, task, [], rules)
+            evidence = roles.dispatch_evidence(engine, task, grounding_hints_list=hints)
             _emit_trace(
                 stage="evidence_retrieval",
                 session_id=None,
@@ -1055,7 +1031,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 draft = _build_draft(task, session, evidence, turn_records, session_id="S1")
             else:
                 draft = _empty_draft(_format_camel_turns(turn_records, None, "S1"))
-            validation_initial = _validate_extracted_draft(draft, task, evidence, rules)
+            validation_initial = validate_current(draft, dialogue_ok=initial_dialogue_ok)
             findings = validation_initial.get("findings") or []
             validation = validation_initial
 
@@ -1063,6 +1039,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             will_correct = (
                 initial_dialogue_ok
                 and _needs_correction(validation_initial)
+                and any(f.get("severity") == "CRITICAL" and f.get("code") != "SEMANTIC_AUDIT_UNAVAILABLE"
+                        for f in findings)
                 and client is not None
                 and session is not None
                 and sessions_executed < max_sessions
@@ -1082,7 +1060,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 active_session_id = "S2"
                 sessions_executed += 1
                 previous_draft = _sanitized_draft_snapshot(draft)
-                corr_hints = grounding_hints(task, findings, rules)
+                corr_hints = roles.execute("grounding", grounding_hints, task, findings, rules)
                 corr_evidence = {
                     **evidence,
                     "grounding_hints": corr_hints,
@@ -1155,7 +1133,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                         summary=f"Corrective dialogue exception: {type(exc).__name__}",
                         status="FAILED",
                     )
-                validation_final = _validate_extracted_draft(draft, task, evidence, rules)
+                validation_final = validate_current(draft, dialogue_ok=final_dialogue_ok)
                 validation = validation_final
             else:
                 validation_final = validation_initial
@@ -1174,7 +1152,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 extra={"findings": validation_final.get("findings", [])},
             )
     else:
-        evidence = role_bus.dispatch_evidence(engine, {"retrieval_query": request.get("query", "")})
+        evidence = roles.dispatch_evidence(engine, {"retrieval_query": request.get("query", "")})
         _emit_trace(
             stage="evidence_retrieval",
             session_id=None,
@@ -1286,7 +1264,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "metrics": {"llm_calls": llm_calls, "sessions": sessions_executed},
         "limitations": limitations,
     }
-    report = _generate_report(prelim_result)
+    report = roles.execute("report_generator", _generate_report, prelim_result)
     if callable(config.get("report_mutator")):
         report = config["report_mutator"](report)
 
@@ -1373,8 +1351,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "validation_initial": validation_initial,
         "validation_final": validation_final,
         "report": report,
-        "roles": role_bus.snapshot(),
-        "role_exchanges": role_bus.exchanges,
+        "roles": roles.snapshot(),
+        "role_exchanges": roles.exchanges,
         "camel_turn": camel_turn,
         "camel_turns": draft.get("camel_turns", []) if isinstance(draft, dict) else [],
         "tokens_reported": tokens_reported,
