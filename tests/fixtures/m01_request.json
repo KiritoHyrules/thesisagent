@@ -1,0 +1,11 @@
+{
+  "request_id": "M01_SYNTHETIC_TWO_PAIRS",
+  "query": "For this synthetic design exercise, assess whether a provided Lima traffic dataset can support comparing weekday median bus travel time on one corridor. The fixture contains 20 weekday trips with route_id, date, and travel_minutes; it is available now without permission or cost. Use those columns and a descriptive median only (no prediction, additional collection, or geographic accessibility analysis). First check metric coverage, then in a separate turn check data access and limitations. Treat the supplied mock record as the only evidence. No fieldwork, new hardware, or additional choices are required.",
+  "career": "Systems engineering",
+  "skills": ["Python", "descriptive statistics"],
+  "months": 4,
+  "budget": 0,
+  "hardware": "CPU-only laptop",
+  "data_constraints": ["Synthetic records only", "No external datasets"],
+  "data_access": "Fixture supplied for this exercise; no permission required"
+}

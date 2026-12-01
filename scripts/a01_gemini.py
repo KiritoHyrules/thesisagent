@@ -107,7 +107,7 @@ def probe(key, model, *, transport=None, attempts=None):
         backend = ModelFactory.create(
             model_platform=ModelPlatformType.OPENAI_COMPATIBLE_MODEL, model_type=model,
             api_key=key, url=BASE_URL, timeout=25, max_retries=0, client=client,
-            model_config_dict={"max_tokens": 1024},
+            model_config_dict={"max_tokens": 1024, "temperature": 0},
         )
         roles = RolePlaying(
             assistant_role_name="Data Analyst", user_role_name="Coordinator",

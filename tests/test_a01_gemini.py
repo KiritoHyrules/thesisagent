@@ -1,6 +1,7 @@
 """Deterministic checks: no Google credentials or network required."""
 
 import io
+import importlib.util
 import json
 import logging
 import os
@@ -71,7 +72,10 @@ class GeminiProbeTests(unittest.TestCase):
                 a01_gemini.read_count(bad)
 
 
-@unittest.skipIf(httpx is None, "Install A01 requirements for the transport tests")
+@unittest.skipUnless(
+    all(importlib.util.find_spec(name) for name in ("httpx", "autogen", "camel", "openai")),
+    "Install A01 requirements for the transport tests",
+)
 class GeminiTransportTests(unittest.TestCase):
     def run_probe(self, *, failure=None, limit=6, base_url=a01_gemini.BASE_URL):
         sent = []
