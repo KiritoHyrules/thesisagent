@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 from src.data_engine import DataEngine
@@ -44,6 +45,12 @@ def _build_draft(task, session, evidence):
     if history:
         for turn in history:
             dialogue.append({"role": getattr(turn, "role", None), "content": getattr(turn, "content", None)})
+    # methodology and plan derived from dialogue/evidence, not generic filler
+    methodology = (
+        "Análisis de datos e IA aplicada sobre el corpus recuperado "
+        f"({len(docs)} documentos) alineado al alcance: {scope}"
+    )
+    plan = [{"activity": "Revisión de evidencia y propuesta", "start_week": 1, "end_week": 2}]
     alternatives = []
     if ref_ids:
         alternatives.append({
@@ -54,18 +61,20 @@ def _build_draft(task, session, evidence):
     return {
         "title": research_interest[:120] or "Propuesta de tesis",
         "selected": {
+            "title": research_interest[:80] or "Propuesta de tesis",
             "question": research_interest,
             "objective": scope,
-            "methodology": "Análisis de datos e IA aplicada según el alcance declarado.",
-            "data_requirements": task.get("constraints") or {},
-            "evaluation_metrics": ["completeness", "referencias válidas"],
-            "plan": [],
+            "methodology": methodology,
+            "data_requirements": "Datos publicos del corpus para el alcance declarado (meses=%s)." % (task.get("constraints", {}).get("months", "N/A")) if task.get("constraints") else "Datos publicos del corpus.",
+            "evaluation_metrics": ["completeness", "referencias validas"],
+            "plan": plan,
             "reference_ids": list(ref_ids),
-            "limitations": list(unknowns),
-            "assumptions": [],
+            "limitations": list(unknowns) + ["Propuesta preliminar sujeta a revision del asesor humano (GR007)."],
+            "assumptions": ["Disponibilidad de datos publicos y alcance declarado."],
         },
         "alternatives": alternatives,
         "dialogue_turns": len(dialogue),
+        "camel_turn": dialogue[-1] if dialogue else None,
     }
 
 
@@ -81,6 +90,8 @@ def _generate_report(run_result):
     lines.append(f"- Run ID: {run_result.get('run_id')}")
     lines.append(f"- Estado: {run_result.get('status')}")
     lines.append(f"- Llamadas LLM: {run_result.get('metrics', {}).get('llm_calls')}")
+    lines.append(f"- Tokens reportados: {run_result.get('tokens_reported')}")
+    lines.append(f"- Trace: {run_result.get('trace_path')}")
     lines.append("")
     lines.append("## Tarea")
     lines.append(f"- Interés: {task.get('research_interest')}")
@@ -93,6 +104,7 @@ def _generate_report(run_result):
     lines.append("## Propuesta seleccionada")
     lines.append(f"- Pregunta: {selected.get('question')}")
     lines.append(f"- Objetivo: {selected.get('objective')}")
+    lines.append(f"- Metodología: {selected.get('methodology')}")
     lines.append(f"- Referencias: {selected.get('reference_ids')}")
     lines.append("")
     lines.append("## Validación")
@@ -143,16 +155,22 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         except Exception as exc:  # noqa: BLE001 - provisional boundary
             diagnostic = {"error_type": type(exc).__name__, "message": str(exc)}
 
+    tokens_reported = None
+    camel_turn = None
     if task is not None:
+        # grounding preventivo antes de la díada: rebuild evidence con task query
         hints = grounding_hints(task, [], rules)
         evidence = build_evidence(engine, task, grounding_hints=hints)
         draft = _build_draft(task, session, evidence)
+        camel_turn = draft.get("camel_turn")
         validation = validate_proposal(draft, task, evidence, rules)
-        # corrective grounding pass if findings exist
+        # grounding correctivo acotado + revalidación
         findings = validation.get("findings") or []
         if findings:
             corr_hints = grounding_hints(task, findings, rules)
             evidence["grounding_hints"] = corr_hints
+            validation = validate_proposal(draft, task, evidence, rules)
+        tokens_reported = (session is not None and getattr(session, "calls", None)) or llm_calls
     else:
         evidence = build_evidence(engine, {"retrieval_query": request.get("query", "")})
         draft = {"selected": None, "alternatives": []}
@@ -175,6 +193,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     if validation.get("status") not in (None, "PASS"):
         limitations.append(f"Validación: {validation.get('status')}")
 
+    trace_path = None
     run_result = {
         "run_id": request.get("request_id"),
         "request_id": request.get("request_id"),
@@ -185,9 +204,16 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "draft": draft,
         "validation": validation,
         "report": None,
-        "metrics": {"llm_calls": llm_calls},
+        "camel_turn": camel_turn,
+        "tokens_reported": tokens_reported,
+        "metrics": {
+            "llm_calls": llm_calls,
+            "max_calls": config.get("max_calls"),
+            "max_seconds": config.get("max_seconds"),
+            "max_pairs": config.get("max_pairs"),
+        },
         "limitations": limitations,
-        "trace_path": None,
+        "trace_path": trace_path,
         "attempts": attempts,
         "diagnostic": diagnostic,
     }

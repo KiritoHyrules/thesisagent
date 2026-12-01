@@ -19,7 +19,7 @@ def _fake_m01_result():
         "unknowns": ["falta dataset"],
         "clarification_questions": [],
         "constraints": {"months": 4, "budget": 0},
-        "retrieval_query": "deserción estudiantil",
+        "retrieval_query": "aprendizaje",
     }
     return {
         "task": task,
@@ -51,6 +51,10 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["llm_calls"], 3)
         # six roles participation evidence: task_spec + coordinator/analyst via session
         self.assertEqual(result["draft"].get("dialogue_turns"), 1)
+        self.assertEqual(result["status"], "SUCCESS")
+        self.assertIn("camel_turn", result)
+        self.assertIn("tokens_reported", result)
+        self.assertIn("trace_path", result)
 
     @patch("src.pipeline.run_m01")
     def test_needs_clarification_status(self, mock_run):
