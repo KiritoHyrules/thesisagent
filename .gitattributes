@@ -1,2 +1,5 @@
 # Preserve snapshot bytes and SHA-256 across Windows/Linux checkouts.
 data/*.csv -text whitespace=cr-at-eol
+# Preserve the bytes covered by the I2 relevance evidence manifest.
+results/i2/relevance_development/* -text
+scripts/verify_i2_relevance.py -text

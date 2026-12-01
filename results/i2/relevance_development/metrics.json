@@ -1,0 +1,27 @@
+{
+  "corpus_sha256": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba",
+  "queries": {
+    "I2_DEV_01": {
+      "query": "aprendizaje automático detección anomalías",
+      "relevant": 1,
+      "denominator": 5,
+      "precision_at_5": 0.2
+    },
+    "I2_DEV_02": {
+      "query": "minería de datos predicción",
+      "relevant": 4,
+      "denominator": 5,
+      "precision_at_5": 0.8
+    },
+    "I2_DEV_03": {
+      "query": "software engineering testing",
+      "relevant": 4,
+      "denominator": 5,
+      "precision_at_5": 0.8
+    }
+  },
+  "mean_precision_at_5": 0.6,
+  "judged_pairs": 15,
+  "ranking_reproduced": true,
+  "scope": "I2 assisted development judgments only; I3 independent review pending"
+}
