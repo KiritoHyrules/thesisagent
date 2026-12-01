@@ -1194,7 +1194,7 @@ def _fallback_validate_proposal(
     if _matches_any(task_text, _NO_GPU_PATTERNS) and _matches_positive(method_text, _HEAVY_COMPUTE_PATTERNS):
         findings.append(
             {
-                "code": "METHOD_MISMATCH",
+                "code": "CONSTRAINT_VIOLATION",
                 "severity": "CRITICAL",
                 "field": "selected.methodology",
                 "message": "La metodología propone entrenamiento profundo pesado incompatible con la restricción 'sin GPU'.",

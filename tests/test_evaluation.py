@@ -618,7 +618,7 @@ class BaselineExecutorTests(unittest.TestCase):
         self.assertEqual(res_partial["validation"]["status"], "REVISE")
         codes = {f["code"] for f in res_partial["validation"]["findings"] if f["severity"] == "CRITICAL"}
         self.assertIn("DATA_ACCESS_UNKNOWN", codes)
-        self.assertIn("METHOD_MISMATCH", codes)
+        self.assertIn("CONSTRAINT_VIOLATION", codes)
 
         def safe_llm(messages: list[dict[str, str]], **kwargs: Any) -> dict[str, Any]:
             return {
@@ -1142,8 +1142,10 @@ class PostHocValidatorAndV01IntegrationTests(unittest.TestCase):
         self.assertTrue(
             any(f["code"] == "DATA_ACCESS_UNKNOWN" and f["severity"] == "CRITICAL" for f in res_unauth["findings"])
         )
-        # Negated "descartando deep learning" must NOT trigger METHOD_MISMATCH
-        self.assertFalse(any(f["code"] == "METHOD_MISMATCH" for f in res_unauth["findings"]))
+        # Negated "descartando deep learning" must NOT trigger CONSTRAINT_VIOLATION or METHOD_MISMATCH
+        self.assertFalse(
+            any(f["code"] in {"CONSTRAINT_VIOLATION", "METHOD_MISMATCH"} for f in res_unauth["findings"])
+        )
 
         reformulated_draft = _valid_proposal_payload(
             ref_ids=["D0002"],
