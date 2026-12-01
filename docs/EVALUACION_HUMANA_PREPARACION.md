@@ -1,0 +1,44 @@
+# Preparación de evaluación humana V03
+
+Estado: listo como procedimiento; sin calificaciones V03 ni acceso al holdout. Alex coordina integración, DEV01, freeze y ejecución. Farid prepara la consolidación académica y evaluación humana. Fecha: 1 diciembre 2026.
+
+## Antes de evaluar
+
+1. Confirmar SHA integrado, freeze.json y lote en modo live. Dry-run sirve para ensayar el flujo y no produce resultados finales.
+2. Alex debe confirmar una ruta privada accesible del holdout y verificar su hash, sin enviarlo a GitHub ni a este chat. La constancia de César solo documenta almacenamiento privado, no acredita acceso para Alex. No crear un reemplazo bajo el mismo nombre si el original no aparece.
+3. Obtener del lote el paquete neutral blind/blind_pack.md o .json y las plantillas generadas por scripts/run_v03.py. No usar la carpeta private ni blind_key_map.json para calificar. Mantener las consultas y salidas del holdout fuera del repositorio público; difundir solo agregados y ejemplos expresamente autorizados.
+4. Registrar la identidad real de cada evaluador. Las etiquetas I2/I3 de los CSV son canales del runner, no acreditan que César participó. Si Alex ocupa el segundo canal, dejar constancia explícita de esa sustitución y de su participación como desarrollador/operador.
+5. Alex conoce la asignación si ejecuta y prepara el lote. No declarar su evaluación ciega o independiente de implementación. Si solo Farid puede evaluar sin la clave, reportar un evaluador y esa limitación; no fabricar consenso ni duplicar su puntuación.
+
+## Calificación individual
+
+Usar evaluation/rubric.csv sin cambiar criterios tras ver el holdout. Puntuar cada criterio de 0 a 2 y justificar con el campo o pasaje observado:
+
+- question_objective: alineación específica y verificable entre pregunta y objetivo.
+- method_data: pertinencia metodológica y acceso realista a datos.
+- method_evaluation: correspondencia entre método, métricas y protocolo.
+- feasibility_schedule: plazo semanal, dependencias, habilidades y recursos.
+
+En blind_ratings_I2.csv/I3.csv conservar blind_id y evaluator; rellenar los cuatro criterios y notes. No calificar según el nombre del sistema, estilo de redacción o expectativa de superioridad. Preservar rechazos y fallos: aplicar el tratamiento acordado en el protocolo, sin excluirlos selectivamente. No confundir ausencia de evidencia con un cero inventado en un campo no evaluable.
+
+En relevance_I2.csv/I3.csv usar relevant_0_or_1 y reason; registrar evidencia consultada y la intención de la consulta. Una similitud positiva no demuestra pertinencia. Si no hay evidencia suficiente, dejar el juicio pendiente y documentarlo antes de consolidar. No usar las etiquetas DEV de PR29 como respuestas del holdout.
+
+En grounding_I2.csv/I3.csv registrar supported_claims, evaluable_claims, na_no_abstract_claims y reason. Contar afirmaciones evaluables y respaldadas; referencias bibliográficas existentes no equivalen a afirmaciones sustentadas. Si no hay resumen o soporte disponible, aplicar N/A según contrato y registrar motivo; no rellenar 100 % por ausencia de afirmaciones evaluables.
+
+## Desacuerdos y cierre
+
+Guardar versiones individuales antes de comparar. Registrar por blind_id/criterio las dos puntuaciones, evidencia, decisión y responsable. Un acuerdo posterior no sustituye los juicios iniciales. Si no hay segundo evaluador disponible, declarar revisión individual, sin presentarla como consenso.
+
+Alex conserva la clave de brazos y consolida mediante el subcomando score del runner ya revisado; revisar su ayuda antes de pasar rutas. Farid recibe agregados, métricas con denominadores, N/A, fallos por categoría y figuras para el paper. No ejecutar score/report sobre plantillas incompletas como si fueran resultados finales.
+
+## Evidencia mínima que debe acompañar resultados
+
+- SHA de código y corpus, freeze y execution_identity del lote; fecha, modelo y configuración efectiva.
+- Número real de casos y repeticiones por categoría, éxitos/fallos, latencia, llamadas y tokens disponibles.
+- Plantillas individuales privadas, exposición de evaluadores, desacuerdos y consenso solo cuando exista.
+- scores.csv validado y agregados públicos sin revelar consultas custodiadas.
+- Limitaciones por tamaño muestral, familiaridad del equipo con el sistema y disponibilidad de metadatos.
+
+## Constancia de holdout disponible
+
+Issue #9, comentario 7315591371 de César: custodia 2026-12-01T09:30:59-05:00; 8 casos (3 normal, 2 ambiguous, 2 restricted, 1 out_of_scope); SHA-256 1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec. Acceso actual de Alex: NO CONFIRMADO. No se abrió el contenido durante esta preparación.
