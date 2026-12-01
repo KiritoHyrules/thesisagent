@@ -14,6 +14,7 @@ from src.agents import (
 )
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+_BACKOFF_503_SECONDS = (5, 10)
 
 
 class EmptyCompletionError(ValueError):
@@ -35,13 +36,24 @@ class _Budget:
     def create(self, **kwargs):
         self.stage = "provider_request"
         self.http_status = None
+        response = self._request_with_backoff(kwargs)
+        self.stage = "provider_response"
+        self.http_status = response.status_code
+        return response.parse()
+
+    def _limit(self):
         now = time.monotonic()
         if self.calls >= self.max_calls:
-            self.reason = CloseReason.CALL_LIMIT
-        elif max(now, self.next_start) >= self.deadline:
-            self.reason = CloseReason.TIME_LIMIT
-        if self.reason:
+            return CloseReason.CALL_LIMIT
+        if max(now, self.next_start) >= self.deadline:
+            return CloseReason.TIME_LIMIT
+        return None
+
+    def _attempt(self, kwargs):
+        self.reason = self._limit()
+        if self.reason is not None:
             raise TimeoutError(self.reason)
+        now = time.monotonic()
         if now < self.next_start:
             time.sleep(self.next_start - now)
         now = time.monotonic()
@@ -51,10 +63,24 @@ class _Budget:
         self.calls += 1
         self.next_start = now + self.spacing
         client = self.client.with_options(timeout=self.deadline - now, max_retries=0)
-        response = client.chat.completions.with_raw_response.create(**kwargs)
-        self.stage = "provider_response"
-        self.http_status = response.status_code
-        return response.parse()
+        return client.chat.completions.with_raw_response.create(**kwargs)
+
+    def _request_with_backoff(self, kwargs):
+        from openai import InternalServerError
+
+        for retry_index in range(len(_BACKOFF_503_SECONDS) + 1):
+            try:
+                return self._attempt(kwargs)
+            except InternalServerError as error:
+                if error.status_code != 503 or retry_index == len(_BACKOFF_503_SECONDS):
+                    raise
+                self.http_status = 503
+                delay = _BACKOFF_503_SECONDS[retry_index]
+                self.next_start = max(self.next_start, time.monotonic() + delay)
+                self.reason = self._limit()
+                if self.reason is not None:
+                    raise
+                self.http_status = None
 
 
 def run(request, evidence, *, config, client, min_pairs=1):

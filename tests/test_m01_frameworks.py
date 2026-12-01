@@ -46,7 +46,7 @@ class FrameworkTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0]["request_id"], "M01_SYNTHETIC_TWO_PAIRS")
             self.assertEqual(json.loads(output.getvalue())["session"]["pairs"], pairs)
 
-    def run_mock(self, request, replies):
+    def run_mock(self, request, replies, *, max_calls=6, max_seconds=60):
         import httpx
         from openai import OpenAI
 
@@ -69,8 +69,8 @@ class FrameworkTests(unittest.TestCase):
             })
 
         base = "https://generativelanguage.googleapis.com/v1beta/openai/"
-        config = {"model": "gemini-3.1-flash-lite", "max_pairs": 2, "max_calls": 6,
-                  "max_seconds": 60, "project_rate_limit_candidate": {"min_request_spacing_seconds": 5}}
+        config = {"model": "gemini-3.1-flash-lite", "max_pairs": 2, "max_calls": max_calls,
+                  "max_seconds": max_seconds, "project_rate_limit_candidate": {"min_request_spacing_seconds": 5}}
         with httpx.Client(transport=httpx.MockTransport(request_handler)) as http:
             client = OpenAI(api_key="synthetic", base_url=base, http_client=http, max_retries=0)
             with patch("src.m01.time.monotonic", side_effect=lambda: now[0]), \
@@ -158,3 +158,35 @@ class FrameworkTests(unittest.TestCase):
             "error_type": "RuntimeError", "http_status": None,
         })
         self.assertNotIn("private callback detail", repr(result))
+
+    def test_first_coordinator_503_recovers_within_one_turn(self):
+        request = {"request_id": "synthetic", "query": "Assess fixture coverage", "months": 4}
+        task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
+        result, calls = self.run_mock(request, (
+            task, 503, 503, "Instruction: Check the records.\nInput: Use E1.",
+            "Solution: E1 is present.\nNext request.",
+            "Instruction: Check access.\nInput: Use E1.",
+            "Solution: No access decision is implied.\nNext request.",
+            "<CAMEL_TASK_DONE>",
+        ), max_calls=8)
+        self.assertEqual(result["session"].reason, CloseReason.LOCAL_CLOSE)
+        self.assertEqual((result["session"].pairs, result["session"].calls, result["llm_calls"]), (2, 5, 8))
+        self.assertEqual([t for t, _ in calls], [0, 5, 10, 20, 25, 30, 35, 40])
+        self.assertEqual(calls[1][1], calls[2][1])
+        self.assertEqual(calls[2][1], calls[3][1])
+
+    def test_503_retries_stop_at_attempt_and_time_limits(self):
+        request = {"request_id": "synthetic", "query": "Assess fixture coverage"}
+        task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
+        for limits, expected_starts, reason in (
+            ({}, [0, 5, 10, 20], CloseReason.TURN_FAILED),
+            ({"max_calls": 2}, [0, 5], CloseReason.CALL_LIMIT),
+            ({"max_seconds": 10}, [0, 5], CloseReason.TIME_LIMIT),
+        ):
+            with self.subTest(limits=limits):
+                result, calls = self.run_mock(request, (task, 503, 503, 503), **limits)
+                self.assertEqual([t for t, _ in calls], expected_starts)
+                self.assertEqual((result["llm_calls"], len(calls)), (len(expected_starts), len(expected_starts)))
+                self.assertEqual((result["session"].reason, result["session"].pairs), (reason, 0))
+                self.assertEqual(result["diagnostic"]["http_status"], 503)
+                self.assertNotIn("private test detail", repr(result))
