@@ -57,6 +57,7 @@ class _Budget:
         self.stage = "provider_request"
         self.http_status = None
         self.diagnostic = None
+        self.tokens_reported = None
 
     def _now(self) -> float:
         if self.rate_limiter is not None:
@@ -77,7 +78,13 @@ class _Budget:
         response = self._request_with_backoff(kwargs)
         self.stage = "provider_response"
         self.http_status = response.status_code
-        return response.parse()
+        parsed = response.parse()
+        usage = getattr(parsed, "usage", None)
+        if usage is not None:
+            total = getattr(usage, "total_tokens", None)
+            if type(total) is int and total >= 0:
+                self.tokens_reported = (self.tokens_reported or 0) + total
+        return parsed
 
     def _limit(self):
         now = self._now()
@@ -261,6 +268,56 @@ def specify_task(request, *, config, client):
     return task, budget
 
 
+_AUTHORIZED_TOOLS = frozenset({"retrieve", "get_document", "topic_stats", "corpus_stats"})
+
+
+def dispatch_authorized_tool(data_engine, tool_request: dict) -> dict:
+    """Execute a whitelisted read-only DataEngine tool request (code_execution_config=False)."""
+    if data_engine is None or not isinstance(tool_request, dict):
+        return {"ok": False, "error": "invalid_tool_request"}
+    tool_name = str(tool_request.get("tool") or "").strip()
+    if tool_name not in _AUTHORIZED_TOOLS:
+        return {"ok": False, "tool": tool_name, "error": "unauthorized_tool"}
+    try:
+        if tool_name == "retrieve":
+            query = str(tool_request.get("query") or "").strip()
+            k = max(1, min(5, int(tool_request.get("k", 5))))
+            if not query:
+                return {"ok": False, "tool": tool_name, "error": "empty_query"}
+            return {"ok": True, "tool": tool_name, "result": data_engine.retrieve(query, k=k)}
+        if tool_name == "get_document":
+            doc_id = str(tool_request.get("document_id") or "").strip()
+            if not doc_id:
+                return {"ok": False, "tool": tool_name, "error": "empty_document_id"}
+            return {"ok": True, "tool": tool_name, "result": data_engine.get_document(doc_id)}
+        if tool_name == "topic_stats":
+            query = str(tool_request.get("query") or "").strip()
+            if not query:
+                return {"ok": False, "tool": tool_name, "error": "empty_query"}
+            return {"ok": True, "tool": tool_name, "result": data_engine.topic_stats(query)}
+        return {"ok": True, "tool": tool_name, "result": data_engine.corpus_stats()}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "tool": tool_name, "error": type(exc).__name__}
+
+
+def _extract_embedded_tool_request(text: str) -> dict | None:
+    if not isinstance(text, str) or "tool_request" not in text:
+        return None
+    decoder = json.JSONDecoder()
+    idx = 0
+    while True:
+        brace = text.find("{", idx)
+        if brace == -1:
+            return None
+        try:
+            parsed, end = decoder.raw_decode(text, brace)
+            if isinstance(parsed, dict) and isinstance(parsed.get("tool_request"), dict):
+                return parsed["tool_request"]
+            idx = max(brace + 1, end)
+        except ValueError:
+            idx = brace + 1
+
+
 def run_dialogue(
     request,
     task,
@@ -282,7 +339,7 @@ def run_dialogue(
         budget = _make_budget(client, config)
     backend = _create_camel_backend(budget, config)
 
-    from autogen import AssistantAgent
+    from autogen import AssistantAgent, UserProxyAgent
     from camel.generators import SystemMessageGenerator
     from camel.types import RoleType
 
@@ -299,10 +356,18 @@ def run_dialogue(
             "session": session,
             "session_id": session_id,
             "llm_calls": budget.calls,
+            "tokens_reported": budget.tokens_reported,
             "attempts": budget.attempts,
             "turn_records": [],
+            "tool_dispatches": [],
         }
 
+    user_proxy = UserProxyAgent(
+        "user_proxy",
+        llm_config=False,
+        code_execution_config=False,
+        human_input_mode="NEVER",
+    )
     prompts = SystemMessageGenerator(
         sys_prompts={RoleType.USER: COORDINATOR_PROMPT, RoleType.ASSISTANT: ANALYST_PROMPT},
         sys_msg_meta_dict_keys={"task"},
@@ -333,9 +398,18 @@ def run_dialogue(
         agent.register_reply([AssistantAgent], make_generate(system), config=system)
         agents[agent_role] = agent
 
+    user_proxy.send(
+        json.dumps({"session_id": session_id, "request_id": request.get("request_id")}, ensure_ascii=False),
+        agents["coordinator"],
+        request_reply=False,
+        silent=True,
+    )
+
     phase, current_role = "bilateral", "coordinator"
     diagnostic = None
     turn_records = []
+    tool_dispatches = []
+    data_engine = config.get("data_engine")
 
     def reply(turn):
         nonlocal phase, current_role, diagnostic
@@ -357,6 +431,8 @@ def run_dialogue(
             payload_obj["previous_draft"] = previous_draft
         if previous_findings:
             payload_obj["previous_findings"] = list(previous_findings)
+        if tool_dispatches:
+            payload_obj["tool_results"] = list(tool_dispatches)
         payload = json.dumps(payload_obj, ensure_ascii=False)
         try:
             sender.send(payload, recipient, request_reply=False, silent=True)
@@ -365,6 +441,17 @@ def run_dialogue(
             if isinstance(answer, str):
                 budget.stage = "autogen_return"
                 recipient.send(answer, sender, request_reply=False, silent=True)
+                if turn.role == "analyst" and data_engine is not None:
+                    tool_req = _extract_embedded_tool_request(answer)
+                    if tool_req is not None:
+                        tool_out = dispatch_authorized_tool(data_engine, tool_req)
+                        tool_dispatches.append(tool_out)
+                        user_proxy.send(
+                            json.dumps(tool_out, ensure_ascii=False),
+                            agents["coordinator"],
+                            request_reply=False,
+                            silent=True,
+                        )
             return answer
         except Exception as exc:
             diagnostic = _capture_diagnostic(budget, exc, phase=phase, role=current_role)
@@ -390,8 +477,10 @@ def run_dialogue(
         "session": session,
         "session_id": session_id,
         "llm_calls": budget.calls,
+        "tokens_reported": budget.tokens_reported,
         "attempts": budget.attempts,
         "turn_records": turn_records,
+        "tool_dispatches": tool_dispatches,
     }
     if diagnostic is not None:
         result["diagnostic"] = diagnostic

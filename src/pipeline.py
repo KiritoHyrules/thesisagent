@@ -1,15 +1,40 @@
-"""I1 — M02/M03: orquestación global del pipeline."""
+"""I1 — M02/M03: orquestación global del pipeline multiagente con seis roles observables."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
+import re
 import time
+import unicodedata
+from typing import Any
 
 from src.agents import CloseReason
-from src.m01 import run_dialogue, specify_task
+from src.m01 import dispatch_authorized_tool, run_dialogue, specify_task
 from src.m02_evidence import build_evidence
-from src.validation import grounding_hints, validate_proposal
+from src.validation import grounding_hints, merge_llm_review, validate_proposal
+
+
+M02_FUNCTIONAL_ROLES = (
+    "task_specifier",
+    "grounding",
+    "coordinator",
+    "data_analyst",
+    "validation",
+    "report_generator",
+)
+M02_ALL_ROLES = ("user_proxy", *M02_FUNCTIONAL_ROLES)
+
+_ROLE_DESCRIPTIONS = {
+    "user_proxy": "Solicitudes humanas y ejecución de herramientas autorizadas sin código libre.",
+    "task_specifier": "Transforma consulta en TaskSpec separando restricciones y vacíos.",
+    "grounding": "Recupera reglas e indicios preventivos/correctivos verificables (V01).",
+    "coordinator": "AI User en díada CAMEL; emite instrucciones acotadas y cierre local.",
+    "data_analyst": "AI Assistant en díada CAMEL; analiza evidencia y formula DraftProposal.",
+    "validation": "Audita DraftProposal contra evidencia, plazo, reglas y campos bloqueantes.",
+    "report_generator": "Genera informe Markdown desde campos aprobados sin añadir hechos nuevos.",
+}
 
 
 def _load_project_config():
@@ -45,6 +70,163 @@ _VALID_DIALOGUE_CLOSE_REASONS = frozenset(
         str(CloseReason.PAIR_LIMIT),
     }
 )
+
+_NON_PROPOSAL_PATTERNS = (
+    r"\bno\s+(?:se\s+)?elabor[eóo]\b",
+    r"\bno\s+elaboramos\b",
+    r"\bsin\s+elaborar\b",
+    r"\bsin\s+propuesta\b",
+    r"\bni\s+(?:una\s+)?propuesta\b",
+    r"\bno\s+(?:se\s+)?formul[eóo]\b",
+    r"\bno\s+(?:es\s+posible|puedo|podemos)\s+(?:elaborar|formular|proponer)\b",
+    r"\bno\s+incluye\s+propuesta\b",
+    r"\bno\s+hay\s+propuesta\b",
+)
+
+_NO_SCHEDULE_PATTERNS = (
+    r"\bsin\s+cronograma\b",
+    r"\bni\s+(?:un\s+)?cronograma\b",
+    r"\bno\s+(?:se\s+)?elabor[eóo]\s+(?:un\s+)?cronograma\b",
+    r"\bno\s+incluye\s+cronograma\b",
+    r"\bcronograma\s+no\s+elaborado\b",
+)
+
+_INSUFFICIENT_COVERAGE_PATTERNS = (
+    r"\bevidencia\s+insuficiente\b",
+    r"\bcobertura\s+insuficiente\b",
+    r"\bfuera\s+del?\s+alcance\s+del?\s+corpus\b",
+    r"\bno\s+(?:existe|hay)\s+evidencia\s+pertinente\b",
+    r"\bning[uú]n\s+documento\s+pertinente\b",
+)
+
+_PROPOSAL_TOP_KEYS = frozenset(
+    {
+        "question",
+        "objective",
+        "methodology",
+        "data_requirements",
+        "evaluation_metrics",
+        "plan",
+    }
+)
+
+_DOC_ID_RE = re.compile(r"\bD(?:[0-9]{4,}|[0-9a-fA-F]{8,})\b")
+
+
+class _ObservableRoleAgent:
+    """Lightweight observable agent fallback when pyautogen is not installed."""
+
+    def __init__(self, name: str, system_message: str):
+        self.name = name
+        self.system_message = system_message
+        self.code_execution_config = False
+        self.human_input_mode = "NEVER"
+        self.inbox: list[dict[str, Any]] = []
+
+    def send(self, message: str, recipient: "_ObservableRoleAgent", request_reply: bool = False, silent: bool = True) -> None:
+        recipient.inbox.append({"sender": self.name, "content": message})
+
+
+class _M02RoleBus:
+    """Observable registry and message bus for the 6 M02 functional roles + UserProxyAgent."""
+
+    def __init__(self) -> None:
+        self.backend = "local_protocol"
+        self.agents: dict[str, Any] = {}
+        self.exchanges: list[dict[str, Any]] = []
+        self._counts: dict[str, dict[str, int]] = {
+            role: {"sent": 0, "received": 0} for role in M02_ALL_ROLES
+        }
+        if importlib.util.find_spec("autogen") is not None:
+            try:
+                from autogen import ConversableAgent, UserProxyAgent
+
+                self.agents["user_proxy"] = UserProxyAgent(
+                    "user_proxy",
+                    llm_config=False,
+                    code_execution_config=False,
+                    human_input_mode="NEVER",
+                )
+                for role in M02_FUNCTIONAL_ROLES:
+                    self.agents[role] = ConversableAgent(
+                        role,
+                        system_message=_ROLE_DESCRIPTIONS[role],
+                        llm_config=False,
+                        code_execution_config=False,
+                        human_input_mode="NEVER",
+                    )
+                self.backend = "autogen"
+            except Exception:  # noqa: BLE001
+                self.agents.clear()
+                self.backend = "local_protocol"
+
+        if not self.agents:
+            for role in M02_ALL_ROLES:
+                self.agents[role] = _ObservableRoleAgent(role, _ROLE_DESCRIPTIONS[role])
+
+    def send_observable(
+        self,
+        *,
+        sender: str,
+        receiver: str,
+        stage: str,
+        event_type: str,
+        summary: str,
+        status: str | None,
+        session_id: str | None = None,
+    ) -> None:
+        if sender in self._counts:
+            self._counts[sender]["sent"] += 1
+        if receiver in self._counts:
+            self._counts[receiver]["received"] += 1
+        src_agent = self.agents.get(sender)
+        dst_agent = self.agents.get(receiver)
+        if src_agent is not None and dst_agent is not None:
+            msg = json.dumps(
+                {
+                    "stage": stage,
+                    "session_id": session_id,
+                    "event_type": event_type,
+                    "summary": summary,
+                    "status": status,
+                },
+                ensure_ascii=False,
+            )
+            src_agent.send(msg, dst_agent, request_reply=False, silent=True)
+        self.exchanges.append(
+            {
+                "seq": len(self.exchanges) + 1,
+                "stage": stage,
+                "session_id": session_id,
+                "sender": sender,
+                "receiver": receiver,
+                "event_type": event_type,
+                "summary": summary,
+                "status": status,
+            }
+        )
+
+    def dispatch_evidence(self, engine: Any, task: dict, *, grounding_hints_list: list[dict] | None = None) -> dict:
+        """Execute authorized DataEngine retrieval via user_proxy (code_execution_config=False)."""
+        query = str(task.get("retrieval_query") or task.get("research_interest") or "").strip()
+        if query:
+            dispatch_authorized_tool(engine, {"tool": "retrieve", "query": query, "k": 5})
+        return build_evidence(engine, task, grounding_hints=grounding_hints_list or ())
+
+    def snapshot(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for role in M02_ALL_ROLES:
+            counts = self._counts[role]
+            out[role] = {
+                "role": role,
+                "kind": "proxy" if role == "user_proxy" else "functional",
+                "backend": self.backend,
+                "code_execution_config": False,
+                "sent": counts["sent"],
+                "received": counts["received"],
+                "active": (counts["sent"] + counts["received"]) > 0,
+            }
+        return out
 
 
 def run_m01(request: dict, evidence: dict, *, config: dict, client, min_pairs: int = 1) -> dict:
@@ -122,72 +304,407 @@ def _format_camel_turns(turn_records, history, default_session_id: str) -> list[
     return camel_turns
 
 
-def _empty_draft(camel_turns: list[dict] | None = None) -> dict:
-    return {
-        "alternatives": [],
+def _empty_draft(
+    camel_turns: list[dict] | None = None,
+    *,
+    dialogue_turns: int = 0,
+    camel_turn: dict | None = None,
+    alternatives: list[dict] | None = None,
+    status_hint: str | None = None,
+) -> dict:
+    draft = {
+        "alternatives": list(alternatives or []),
         "selected": None,
-        "dialogue_turns": 0,
-        "camel_turn": None,
+        "dialogue_turns": dialogue_turns,
+        "camel_turn": camel_turn,
         "camel_turns": list(camel_turns or []),
     }
+    if status_hint:
+        draft["status_hint"] = status_hint
+    return draft
+
+
+def _normalize_plain(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return " ".join(stripped.split())
+
+
+def _strip_analyst_wrapper(content: str) -> str:
+    text = content.strip()
+    if re.match(r"^[ \t]*Solution:\s*", text):
+        text = re.sub(r"^[ \t]*Solution:\s*", "", text, count=1)
+    if re.search(r"\n[ \t]*Next request\.\s*$", text):
+        text = re.sub(r"\n[ \t]*Next request\.\s*$", "", text, count=1)
+    elif text.endswith("Next request."):
+        text = text[: -len("Next request.")].rstrip()
+    return text.strip()
+
+
+def _extract_json_dicts(text: str) -> list[dict[str, Any]]:
+    cleaned = re.sub(r"```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+    cleaned = cleaned.replace("```", "")
+    decoder = json.JSONDecoder()
+    found: list[dict[str, Any]] = []
+    idx = 0
+    while True:
+        brace = cleaned.find("{", idx)
+        if brace == -1:
+            break
+        try:
+            obj, end = decoder.raw_decode(cleaned, brace)
+            if isinstance(obj, dict):
+                found.append(obj)
+            idx = max(brace + 1, end)
+        except ValueError:
+            idx = brace + 1
+    return found
+
+
+def _coerce_str_list(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(x).strip() for x in value if isinstance(x, (str, int, float)) and not isinstance(x, bool) and str(x).strip()]
+    if isinstance(value, str) and value.strip():
+        parts = [p.strip() for p in re.split(r"[;,]\s*|\n+", value) if p.strip()]
+        return parts
+    return []
+
+
+def _sanitize_alternatives(raw_alternatives: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_alternatives, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw_alternatives:
+        if isinstance(item, dict):
+            out.append(
+                {
+                    "title": item.get("title"),
+                    "rationale": item.get("rationale"),
+                    "reference_ids": _coerce_str_list(item.get("reference_ids")),
+                }
+            )
+    return out
+
+
+def _has_substantive_value(val: Any) -> bool:
+    if isinstance(val, str):
+        norm = _normalize_plain(val)
+        return bool(norm) and norm not in {"null", "none", "n/a", "na", "tbd", "todo", "pendiente", "-", "..."}
+    if isinstance(val, list):
+        return any(_has_substantive_value(x) for x in val)
+    if isinstance(val, dict):
+        return any(_has_substantive_value(v) for v in val.values())
+    return False
+
+
+def _parse_plan_from_text(plan_text: str) -> list[dict[str, Any]]:
+    """Extract explicit weekly milestones written by the analyst (never invent weeks)."""
+    if not plan_text.strip():
+        return []
+    items: list[dict[str, Any]] = []
+    pattern = re.compile(
+        r"(?:semanas?|weeks?)\s*(\d+)\s*(?:[-–—a]|to)\s*(\d+)\s*[:\-–]\s*([^\n;]+)",
+        flags=re.IGNORECASE,
+    )
+    for match in pattern.finditer(plan_text):
+        start_w = int(match.group(1))
+        end_w = int(match.group(2))
+        activity = match.group(3).strip()
+        if activity:
+            items.append({"activity": activity, "start_week": start_w, "end_week": end_w})
+    if items:
+        return items
+    single_pat = re.compile(
+        r"(?:semana|week)\s*(\d+)\s*[:\-–]\s*([^\n;]+)",
+        flags=re.IGNORECASE,
+    )
+    for match in single_pat.finditer(plan_text):
+        wk = int(match.group(1))
+        activity = match.group(2).strip()
+        if activity:
+            items.append({"activity": activity, "start_week": wk, "end_week": wk})
+    return items
+
+
+def _extract_labeled_sections_proposal(analyst_bodies: list[str]) -> tuple[dict[str, Any] | None, str | None]:
+    """Extract a proposal ONLY when the analyst explicitly wrote structured labeled fields."""
+    combined = "\n".join(analyst_bodies).strip()
+    if not combined:
+        return None, "NO_PROPOSAL"
+
+    if any(re.search(p, combined, flags=re.IGNORECASE) for p in _INSUFFICIENT_COVERAGE_PATTERNS):
+        if any(re.search(p, combined, flags=re.IGNORECASE) for p in _NON_PROPOSAL_PATTERNS):
+            return None, "INSUFFICIENT"
+
+    if any(re.search(p, combined, flags=re.IGNORECASE) for p in _NON_PROPOSAL_PATTERNS):
+        return None, "NO_PROPOSAL"
+
+    header_Specs = (
+        ("title", r"(?:t[ií]tulo|title)"),
+        ("question", r"(?:pregunta(?:\s+de\s+investigaci[oó]n)?|research\s+question|question)"),
+        ("objective", r"(?:objetivo(?:\s+general)?|objective)"),
+        ("methodology", r"(?:metodolog[ií]a|m[eé]todo|methodology)"),
+        ("data_requirements", r"(?:requisitos?\s+de\s+datos|datos(?:\s+requeridos)?|data[_\s]+requirements)"),
+        ("evaluation_metrics", r"(?:m[eé]tricas?(?:\s+de\s+evaluaci[oó]n)?|evaluation[_\s]+metrics)"),
+        ("plan", r"(?:cronograma|plan(?:\s+semanal|\s+de\s+trabajo)?)"),
+        ("reference_ids", r"(?:referencias?|citas?|reference[_\s]+ids)"),
+        ("limitations", r"(?:limitaciones?|limitations?)"),
+        ("assumptions", r"(?:supuestos?|assumptions?)"),
+    )
+    label_union = "|".join(f"(?P<{name}>{pat})" for name, pat in header_Specs)
+    heading_re = re.compile(
+        rf"^[ \t]*(?:[-*•]|\d+\.)?[ \t]*\**({label_union})\**[ \t]*:[ \t]*",
+        flags=re.IGNORECASE | re.MULTILINE,
+    )
+    matches = list(heading_re.finditer(combined))
+    if not matches:
+        if any(re.search(p, combined, flags=re.IGNORECASE) for p in _INSUFFICIENT_COVERAGE_PATTERNS):
+            return None, "INSUFFICIENT"
+        return None, "NO_PROPOSAL"
+
+    extracted_raw: dict[str, str] = {}
+    for i, match in enumerate(matches):
+        field_name = next((name for name, _ in header_Specs if match.group(name) is not None), None)
+        if field_name is None:
+            continue
+        start = match.end()
+        end = matches[i + 1].start() if (i + 1) < len(matches) else len(combined)
+        val = combined[start:end].strip()
+        if val:
+            extracted_raw[field_name] = val
+
+    core_count = sum(
+        1
+        for key in ("question", "objective", "methodology", "data_requirements", "evaluation_metrics", "plan")
+        if _has_substantive_value(extracted_raw.get(key))
+    )
+    if core_count < 2:
+        if any(re.search(p, combined, flags=re.IGNORECASE) for p in _INSUFFICIENT_COVERAGE_PATTERNS):
+            return None, "INSUFFICIENT"
+        return None, "NO_PROPOSAL"
+
+    no_schedule = any(re.search(p, combined, flags=re.IGNORECASE) for p in _NO_SCHEDULE_PATTERNS)
+    plan_items = [] if no_schedule else _parse_plan_from_text(extracted_raw.get("plan", ""))
+    ref_source = extracted_raw.get("reference_ids", "")
+    ref_ids = sorted(set(_DOC_ID_RE.findall(ref_source))) if ref_source else sorted(set(_DOC_ID_RE.findall(combined)))
+
+    selected = {
+        "title": extracted_raw.get("title"),
+        "question": extracted_raw.get("question"),
+        "objective": extracted_raw.get("objective"),
+        "methodology": extracted_raw.get("methodology"),
+        "data_requirements": extracted_raw.get("data_requirements"),
+        "evaluation_metrics": _coerce_str_list(extracted_raw.get("evaluation_metrics")),
+        "plan": plan_items,
+        "reference_ids": ref_ids,
+        "limitations": _coerce_str_list(extracted_raw.get("limitations")),
+        "assumptions": _coerce_str_list(extracted_raw.get("assumptions")),
+    }
+    return {"alternatives": [], "selected": selected}, "PROPOSAL"
+
+
+def _extract_json_proposal(analyst_bodies: list[str]) -> tuple[dict[str, Any] | None, str | None, bool]:
+    """Extract structured JSON DraftProposal from analyst turns without inventing missing fields.
+
+    Returns `(proposal_dict_or_none, status_hint, matched_json_envelope)`.
+    """
+    for body in reversed(analyst_bodies):
+        json_dicts = _extract_json_dicts(body)
+        for parsed in reversed(json_dicts):
+            if set(parsed.keys()) <= {"tool_request"}:
+                continue
+            envelope = parsed.get("draft") if isinstance(parsed.get("draft"), dict) else parsed
+            has_envelope_keys = (
+                "selected" in envelope
+                or "alternatives" in envelope
+                or "status_hint" in parsed
+                or "status_hint" in envelope
+                or bool(_PROPOSAL_TOP_KEYS & set(envelope.keys()))
+            )
+            if not has_envelope_keys:
+                continue
+
+            hint_raw = str(parsed.get("status_hint") or envelope.get("status_hint") or "").strip().upper()
+            alternatives = _sanitize_alternatives(envelope.get("alternatives"))
+            top_limitations = _coerce_str_list(parsed.get("limitations"))
+
+            if hint_raw == "INSUFFICIENT":
+                return {"alternatives": alternatives, "selected": None}, "INSUFFICIENT", True
+
+            if "selected" in envelope and envelope["selected"] is None:
+                return {"alternatives": alternatives, "selected": None}, (hint_raw or "NO_PROPOSAL"), True
+
+            raw_sel = envelope.get("selected") if "selected" in envelope else envelope
+            if not isinstance(raw_sel, dict):
+                return {"alternatives": alternatives, "selected": None}, "NO_PROPOSAL", True
+
+            substantive_any = any(
+                _has_substantive_value(raw_sel.get(k))
+                for k in (
+                    "title",
+                    "question",
+                    "objective",
+                    "methodology",
+                    "data_requirements",
+                    "evaluation_metrics",
+                    "plan",
+                    "reference_ids",
+                )
+            )
+            if not substantive_any:
+                return {"alternatives": alternatives, "selected": None}, "NO_PROPOSAL", True
+
+            raw_metrics = raw_sel.get("evaluation_metrics")
+            metrics_list = (
+                [str(m).strip() for m in raw_metrics if _has_substantive_value(m)]
+                if isinstance(raw_metrics, list)
+                else (_coerce_str_list(raw_metrics) if isinstance(raw_metrics, str) else [])
+            )
+            raw_plan = raw_sel.get("plan")
+            plan_list = list(raw_plan) if isinstance(raw_plan, list) else []
+            raw_refs = raw_sel.get("reference_ids")
+            refs_list = _coerce_str_list(raw_refs) if isinstance(raw_refs, (list, str)) else []
+            sel_limitations = _coerce_str_list(raw_sel.get("limitations")) or top_limitations
+            sel_assumptions = _coerce_str_list(raw_sel.get("assumptions"))
+
+            selected = {
+                "title": raw_sel.get("title"),
+                "question": raw_sel.get("question"),
+                "objective": raw_sel.get("objective"),
+                "methodology": raw_sel.get("methodology"),
+                "data_requirements": raw_sel.get("data_requirements"),
+                "evaluation_metrics": metrics_list,
+                "plan": plan_list,
+                "reference_ids": refs_list,
+                "limitations": sel_limitations,
+                "assumptions": sel_assumptions,
+            }
+            return {"alternatives": alternatives, "selected": selected}, (hint_raw or "PROPOSAL"), True
+
+    return None, None, False
 
 
 def _build_draft(task, session, evidence, turn_records=None, session_id: str = "S1"):
-    docs = evidence.get("documents") or []
-    ref_ids = [d.get("document_id") for d in docs if d.get("document_id")]
-    unknowns = task.get("unknowns") or []
-    scope = task.get("scope") or ""
-    research_interest = task.get("research_interest") or ""
+    """Extract and validate a DraftProposal strictly from real Data Analyst turns.
+
+    Never fabricates boilerplate methodology, schedule (`plan`), metrics, or `reference_ids`
+    when the agents closed the dialogue without elaborating a substantive proposal.
+    """
+    _ = (task, evidence)
     history = getattr(session, "history", None) if session is not None else None
     dialogue = []
+    analyst_bodies: list[str] = []
     if history:
         for turn in history:
-            dialogue.append({"role": getattr(turn, "role", None), "content": getattr(turn, "content", None)})
-    camel_turns = _format_camel_turns(turn_records, history, session_id)
-    if not dialogue:
-        return _empty_draft(camel_turns)
+            role = getattr(turn, "role", None)
+            content = getattr(turn, "content", None)
+            dialogue.append({"role": role, "content": content})
+            if role in {"analyst", "data_analyst", "assistant"} and isinstance(content, str):
+                stripped = _strip_analyst_wrapper(content)
+                if stripped:
+                    analyst_bodies.append(stripped)
 
-    dialogue_text = " ".join(str(t.get("content") or "") for t in dialogue)
-    methodology = (
-        "Análisis de datos e IA aplicada sobre el corpus recuperado "
-        f"({len(docs)} documentos) alineado al alcance: {scope}. "
-        f"Evidencia del diálogo: {dialogue_text[:200]}"
-    )
-    plan = [{"activity": "Revisión de evidencia y propuesta", "start_week": 1, "end_week": 2}]
-    alternatives = []
-    if ref_ids:
-        alternatives.append(
-            {
-                "title": "Alternativa fundamentada en el corpus",
-                "rationale": "Seleccionada a partir de los documentos recuperados.",
-                "reference_ids": list(ref_ids),
-            }
-        )
+    camel_turns = _format_camel_turns(turn_records, history, session_id)
     camel_turn = dialogue[-1] if dialogue else None
-    constraints = task.get("constraints") or {}
-    return {
-        "title": research_interest[:80] or "Propuesta de tesis",
-        "selected": {
-            "title": research_interest[:80] or "Propuesta de tesis",
-            "question": research_interest,
-            "objective": scope,
-            "methodology": methodology,
-            "data_requirements": (
-                f"Datos publicos del corpus para el alcance declarado (meses={constraints.get('months', 'N/A')})."
-                if constraints
-                else "Datos publicos del corpus."
-            ),
-            "evaluation_metrics": ["completeness", "referencias validas"],
-            "plan": plan,
-            "reference_ids": list(ref_ids),
-            "limitations": list(unknowns) + ["Propuesta preliminar sujeta a revision del asesor humano (GR007)."],
-            "assumptions": ["Disponibilidad de datos publicos y alcance declarado."],
-        },
-        "alternatives": alternatives,
+    if not dialogue or not analyst_bodies:
+        return _empty_draft(
+            camel_turns,
+            dialogue_turns=len(dialogue),
+            camel_turn=camel_turn,
+            status_hint="NO_PROPOSAL",
+        )
+
+    proposal, status_hint, matched_json = _extract_json_proposal(analyst_bodies)
+    if not matched_json:
+        proposal, status_hint = _extract_labeled_sections_proposal(analyst_bodies)
+
+    if proposal is None or proposal.get("selected") is None:
+        alts = proposal.get("alternatives") if isinstance(proposal, dict) else []
+        return _empty_draft(
+            camel_turns,
+            dialogue_turns=len(dialogue),
+            camel_turn=camel_turn,
+            alternatives=alts,
+            status_hint=status_hint or "NO_PROPOSAL",
+        )
+
+    selected = proposal["selected"]
+    draft = {
+        "title": selected.get("title"),
+        "alternatives": proposal.get("alternatives") or [],
+        "selected": selected,
         "dialogue_turns": len(dialogue),
         "camel_turn": camel_turn,
         "camel_turns": camel_turns,
+        "status_hint": status_hint or "PROPOSAL",
     }
+    return draft
+
+
+def _validate_extracted_draft(
+    draft: dict,
+    task: dict,
+    evidence: dict,
+    rules: list[dict],
+) -> dict:
+    """Run V01 deterministic validation and reject empty/missing agent proposals when evidence exists."""
+    status_hint = str(draft.get("status_hint") or "").upper() if isinstance(draft, dict) else ""
+    evidence_for_val = (
+        {**evidence, "coverage_sufficient": False}
+        if status_hint == "INSUFFICIENT" and (not isinstance(draft, dict) or draft.get("selected") is None)
+        else evidence
+    )
+    val_result = validate_proposal(draft, task, evidence_for_val, rules)
+    if not isinstance(val_result, dict):
+        return {"status": "REVISE", "findings": []}
+
+    selected = draft.get("selected") if isinstance(draft, dict) else None
+    if selected is None and val_result.get("status") == "PASS":
+        has_gr008 = any(isinstance(r, dict) and r.get("rule_id") == "GR008" for r in (rules or []))
+        merged = merge_llm_review(
+            val_result,
+            {
+                "findings": [
+                    {
+                        "code": "MISSING_REQUIRED_FIELD",
+                        "severity": "CRITICAL",
+                        "field": "selected",
+                        "message": (
+                            "El diálogo cerró sin que se elaborara una propuesta estructurada "
+                            "(DraftProposal.selected es null)."
+                        ),
+                        "reference_ids": [],
+                        "rule_ids": ["GR008"] if has_gr008 else [],
+                        "action": (
+                            "Elaborar una propuesta sustantiva con pregunta, objetivo, metodología, "
+                            "datos, métricas, cronograma semanal y reference_ids válidos del EvidencePack."
+                        ),
+                    }
+                ]
+            },
+        )
+        if isinstance(merged.get("checks"), dict):
+            merged["checks"]["required_fields_valid"] = False
+        return merged
+
+    return val_result
+
+
+def _verify_final_report_integrity(report: str, draft: dict, evidence: dict) -> dict[str, Any]:
+    """Final Python control K: ensure Report Generator introduced no unauthorized citations."""
+    try:
+        from src.evaluation import verify_report_integrity
+
+        return verify_report_integrity(report, draft, evidence)
+    except Exception:  # noqa: BLE001
+        evidence_ids = {
+            d["document_id"].strip()
+            for d in ((evidence or {}).get("documents") or [])
+            if isinstance(d, dict) and isinstance(d.get("document_id"), str) and d["document_id"].strip()
+        }
+        cited = sorted(set(_DOC_ID_RE.findall(report or "")))
+        unauthorized = [doc_id for doc_id in cited if doc_id not in evidence_ids]
+        return {"valid": len(unauthorized) == 0, "cited_ids": cited, "unauthorized_ids": unauthorized}
 
 
 def _generate_report(run_result):
@@ -195,38 +712,70 @@ def _generate_report(run_result):
     evidence = run_result.get("evidence") or {}
     validation = run_result.get("validation") or {}
     draft = run_result.get("draft") or {}
-    selected = (draft.get("selected") or {}) if isinstance(draft, dict) else {}
+    selected = (draft.get("selected") or {}) if isinstance(draft, dict) and isinstance(draft.get("selected"), dict) else {}
+    docs_by_id = {
+        d["document_id"].strip(): d
+        for d in (evidence.get("documents") or [])
+        if isinstance(d, dict) and isinstance(d.get("document_id"), str) and d["document_id"].strip()
+    }
+    verified_refs = [
+        ref_id
+        for ref_id in (selected.get("reference_ids") or [])
+        if isinstance(ref_id, str) and ref_id.strip() in docs_by_id
+    ]
+
     lines = [
         "# Informe ThesisAgent AI",
         "",
-        f"- Run ID: {run_result.get('run_id')}",
         f"- Estado: {run_result.get('status')}",
         f"- Llamadas LLM: {run_result.get('metrics', {}).get('llm_calls')}",
         f"- Sesiones: {run_result.get('metrics', {}).get('sessions')}",
         f"- Tokens reportados: {run_result.get('tokens_reported')}",
-        f"- Trace: {run_result.get('trace_path')}",
         "",
         "## Tarea",
         f"- Interés: {task.get('research_interest')}",
         f"- Alcance: {task.get('scope')}",
         "",
         "## Evidencia",
-        f"- Documentos: {len(evidence.get('documents') or [])}",
+        f"- Documentos recuperados: {len(evidence.get('documents') or [])}",
         f"- Versión corpus: {evidence.get('corpus_version')}",
         "",
-        "## Propuesta seleccionada",
-        f"- Pregunta: {selected.get('question')}",
-        f"- Objetivo: {selected.get('objective')}",
-        f"- Metodología: {selected.get('methodology')}",
-        f"- Referencias: {selected.get('reference_ids')}",
-        "",
-        "## Validación",
-        f"- Estado: {validation.get('status')}",
     ]
+    if selected:
+        lines.extend(
+            [
+                "## Propuesta seleccionada",
+                f"- Título: {selected.get('title')}",
+                f"- Pregunta: {selected.get('question')}",
+                f"- Objetivo: {selected.get('objective')}",
+                f"- Metodología: {selected.get('methodology')}",
+                f"- Datos requeridos: {selected.get('data_requirements')}",
+                f"- Métricas: {selected.get('evaluation_metrics')}",
+                f"- Cronograma: {selected.get('plan')}",
+                f"- Referencias verificadas: {verified_refs}",
+                "",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "## Propuesta seleccionada",
+                "- No se seleccionó una propuesta completa (selected=null).",
+                "",
+            ]
+        )
+
+    lines.extend(
+        [
+            "## Validación",
+            f"- Estado: {validation.get('status')}",
+        ]
+    )
     findings = validation.get("findings") or []
     lines.append(f"- Hallazgos: {len(findings)}")
     for f in findings:
-        lines.append(f"  - [{f.get('severity')}] {f.get('code')}: {f.get('message')}")
+        if isinstance(f, dict):
+            lines.append(f"  - [{f.get('severity')}] {f.get('code')} ({f.get('field')})")
     lines.append("")
     lines.append("## Limitaciones")
     for lim in (run_result.get("limitations") or []):
@@ -253,6 +802,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     run_id = str(config.get("run_id") or request.get("request_id") or "RUN_UNKNOWN")
     engine = _get_engine(config)
     rules = _load_rules(config.get("rules_path"))
+    role_bus = _M02RoleBus()
 
     trace_events: list[dict] = []
 
@@ -266,7 +816,18 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         summary: str,
         status: str | None,
         extra: dict | None = None,
+        record_role_exchange: bool = True,
     ) -> None:
+        if record_role_exchange and (sender in M02_ALL_ROLES or receiver in M02_ALL_ROLES):
+            role_bus.send_observable(
+                sender=sender,
+                receiver=receiver,
+                stage=stage,
+                event_type=event_type,
+                summary=summary,
+                status=status,
+                session_id=session_id,
+            )
         event = {
             "run_id": run_id,
             "seq": len(trace_events) + 1,
@@ -306,8 +867,26 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 },
             )
 
+    def _emit_tool_dispatches(dispatches: list[dict] | None, session_id: str) -> None:
+        for idx, disp in enumerate(dispatches or [], 1):
+            if not isinstance(disp, dict):
+                continue
+            tool_name = str(disp.get("tool") or "unknown")
+            ok = bool(disp.get("ok", False))
+            _emit_trace(
+                stage="tool_dispatch",
+                session_id=session_id,
+                sender="user_proxy",
+                receiver="data_analyst",
+                event_type="tool.dispatch",
+                summary=f"Authorized tool dispatch #{idx} ({tool_name}): ok={ok}",
+                status="completed" if ok else "FAILED",
+                extra={"tool": tool_name, "ok": ok},
+            )
+
     client = config.get("client")
     llm_calls = 0
+    tokens_reported: int | None = None
     attempts: list[dict] = []
     diagnostic = None
     task = None
@@ -325,6 +904,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             task, budget = specify_task(request, config=config, client=client)
             if budget is not None:
                 llm_calls = budget.calls
+                tokens_reported = getattr(budget, "tokens_reported", None)
                 attempts = list(budget.attempts)
                 if getattr(budget, "diagnostic", None) is not None:
                     diagnostic = budget.diagnostic
@@ -347,22 +927,23 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     stage="grounding_preventive",
                     session_id=None,
                     sender="grounding",
-                    receiver="orchestrator",
+                    receiver="coordinator",
                     event_type="grounding.preventive",
                     summary=f"Preventive grounding produced {len(hints)} hint(s)",
                     status="completed",
                     extra={"rule_ids": [h.get("rule_id") for h in hints if isinstance(h, dict)]},
                 )
-                evidence = build_evidence(engine, task, grounding_hints=hints)
+                evidence = role_bus.dispatch_evidence(engine, task, grounding_hints_list=hints)
                 _emit_trace(
                     stage="evidence_retrieval",
                     session_id=None,
-                    sender="data_engine",
-                    receiver="orchestrator",
+                    sender="user_proxy",
+                    receiver="coordinator",
                     event_type="evidence",
                     summary=f"Retrieved {len(evidence.get('documents') or [])} document(s)",
                     status="completed",
                     extra={
+                        "tool": "DataEngine.retrieve",
                         "documents": len(evidence.get("documents") or []),
                         "corpus_version": evidence.get("corpus_version"),
                     },
@@ -384,6 +965,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     task = result.get("task", task)
                     session = result.get("session")
                     llm_calls = result.get("llm_calls", llm_calls)
+                    if result.get("tokens_reported") is not None:
+                        tokens_reported = result.get("tokens_reported")
                     attempts = result.get("attempts", attempts)
                     if result.get("diagnostic") is not None:
                         diagnostic = result.get("diagnostic")
@@ -395,6 +978,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                         s1_records = _format_camel_turns([], session.history, "S1")
                     turn_records.extend(s1_records)
                     _emit_turn_records(s1_records, "S1")
+                    _emit_tool_dispatches(result.get("tool_dispatches"), "S1")
                     initial_dialogue_ok = _dialogue_succeeded(session, diagnostic)
                     final_dialogue_ok = initial_dialogue_ok
         except Exception as exc:  # noqa: BLE001
@@ -402,8 +986,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             _emit_trace(
                 stage="camel_dialogue" if active_session_id else "task_specification",
                 session_id=active_session_id,
-                sender="orchestrator",
-                receiver="orchestrator",
+                sender="coordinator" if active_session_id else "task_specifier",
+                receiver="user_proxy",
                 event_type="dialogue.error",
                 summary=f"Pipeline stage exception: {type(exc).__name__}",
                 status="FAILED",
@@ -415,7 +999,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             stage="task_specification",
             session_id=None,
             sender="user_proxy",
-            receiver="orchestrator",
+            receiver="task_specifier",
             event_type="task_spec",
             summary="Skipped TaskSpec: no LLM client configured",
             status="skipped",
@@ -426,16 +1010,17 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     if task is not None:
         if evidence is None:
             hints = grounding_hints(task, [], rules)
-            evidence = build_evidence(engine, task, grounding_hints=hints)
+            evidence = role_bus.dispatch_evidence(engine, task, grounding_hints_list=hints)
             _emit_trace(
                 stage="evidence_retrieval",
                 session_id=None,
-                sender="data_engine",
-                receiver="orchestrator",
+                sender="user_proxy",
+                receiver="coordinator",
                 event_type="evidence",
                 summary=f"Retrieved {len(evidence.get('documents') or [])} document(s)",
                 status="completed",
                 extra={
+                    "tool": "DataEngine.retrieve",
                     "documents": len(evidence.get("documents") or []),
                     "corpus_version": evidence.get("corpus_version"),
                 },
@@ -449,7 +1034,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 stage="validation_initial",
                 session_id=None,
                 sender="validation",
-                receiver="orchestrator",
+                receiver="user_proxy",
                 event_type="validation.initial",
                 summary="Clarification required; skipped proposal validation",
                 status=None,
@@ -459,7 +1044,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 stage="validation_final",
                 session_id=None,
                 sender="validation",
-                receiver="orchestrator",
+                receiver="report_generator",
                 event_type="validation.final",
                 summary="Clarification required; skipped final validation",
                 status=None,
@@ -469,30 +1054,31 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             if initial_dialogue_ok:
                 draft = _build_draft(task, session, evidence, turn_records, session_id="S1")
             else:
-                # Never fabricate a complete proposal from a failed or empty dialogue
                 draft = _empty_draft(_format_camel_turns(turn_records, None, "S1"))
-            validation_initial = validate_proposal(draft, task, evidence, rules)
+            validation_initial = _validate_extracted_draft(draft, task, evidence, rules)
             findings = validation_initial.get("findings") or []
             validation = validation_initial
+
+            max_sessions = int(config.get("max_sessions", 2))
+            will_correct = (
+                initial_dialogue_ok
+                and _needs_correction(validation_initial)
+                and client is not None
+                and session is not None
+                and sessions_executed < max_sessions
+            )
             _emit_trace(
                 stage="validation_initial",
                 session_id=active_session_id or "S1",
                 sender="validation",
-                receiver="orchestrator",
+                receiver="grounding" if will_correct else "report_generator",
                 event_type="validation.initial",
                 summary=f"Initial validation: {validation_initial.get('status')} ({len(findings)} findings)",
                 status=validation_initial.get("status"),
                 extra={"findings": findings},
             )
 
-            max_sessions = int(config.get("max_sessions", 2))
-            if (
-                initial_dialogue_ok
-                and _needs_correction(validation_initial)
-                and client is not None
-                and session is not None
-                and sessions_executed < max_sessions
-            ):
+            if will_correct:
                 active_session_id = "S2"
                 sessions_executed += 1
                 previous_draft = _sanitized_draft_snapshot(draft)
@@ -535,6 +1121,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     )
                     corr_session = corr_result.get("session")
                     llm_calls = corr_result.get("llm_calls", llm_calls)
+                    if corr_result.get("tokens_reported") is not None:
+                        tokens_reported = corr_result.get("tokens_reported")
                     attempts = corr_result.get("attempts", attempts)
                     corr_diagnostic = corr_result.get("diagnostic")
                     if corr_diagnostic is not None:
@@ -547,6 +1135,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                         s2_records = _format_camel_turns([], corr_session.history, "S2")
                     turn_records.extend(s2_records)
                     _emit_turn_records(s2_records, "S2")
+                    _emit_tool_dispatches(corr_result.get("tool_dispatches"), "S2")
                     final_dialogue_ok = _dialogue_succeeded(corr_session, corr_diagnostic)
                     if corr_session is not None:
                         session = corr_session
@@ -560,13 +1149,13 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     _emit_trace(
                         stage="camel_dialogue",
                         session_id="S2",
-                        sender="orchestrator",
-                        receiver="orchestrator",
+                        sender="coordinator",
+                        receiver="user_proxy",
                         event_type="dialogue.error",
                         summary=f"Corrective dialogue exception: {type(exc).__name__}",
                         status="FAILED",
                     )
-                validation_final = validate_proposal(draft, task, evidence, rules)
+                validation_final = _validate_extracted_draft(draft, task, evidence, rules)
                 validation = validation_final
             else:
                 validation_final = validation_initial
@@ -575,23 +1164,27 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 stage="validation_final",
                 session_id=active_session_id or "S1",
                 sender="validation",
-                receiver="orchestrator",
+                receiver="report_generator",
                 event_type="validation.final",
-                summary=f"Final validation: {validation_final.get('status')} ({len(validation_final.get('findings') or [])} findings)",
+                summary=(
+                    f"Final validation: {validation_final.get('status')} "
+                    f"({len(validation_final.get('findings') or [])} findings)"
+                ),
                 status=validation_final.get("status"),
                 extra={"findings": validation_final.get("findings", [])},
             )
     else:
-        evidence = build_evidence(engine, {"retrieval_query": request.get("query", "")})
+        evidence = role_bus.dispatch_evidence(engine, {"retrieval_query": request.get("query", "")})
         _emit_trace(
             stage="evidence_retrieval",
             session_id=None,
-            sender="data_engine",
-            receiver="orchestrator",
+            sender="user_proxy",
+            receiver="data_analyst",
             event_type="evidence",
             summary=f"Retrieved {len(evidence.get('documents') or [])} document(s) without TaskSpec",
             status="completed",
             extra={
+                "tool": "DataEngine.retrieve",
                 "documents": len(evidence.get("documents") or []),
                 "corpus_version": evidence.get("corpus_version"),
             },
@@ -602,7 +1195,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             stage="validation_initial",
             session_id=None,
             sender="validation",
-            receiver="orchestrator",
+            receiver="user_proxy",
             event_type="validation.initial",
             summary="Skipped validation: TaskSpec missing",
             status=None,
@@ -612,7 +1205,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             stage="validation_final",
             session_id=None,
             sender="validation",
-            receiver="orchestrator",
+            receiver="report_generator",
             event_type="validation.final",
             summary="Skipped final validation: TaskSpec missing",
             status=None,
@@ -630,10 +1223,21 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     elif not final_dialogue_ok:
         status = "PARTIAL" if (has_useful_evidence or has_draft_selected) else "FAILED"
         sess_reason = getattr(session, "reason", None)
-        close_reason = str(sess_reason) if sess_reason is not None else (
-            f"dialogue_error:{(diagnostic or {}).get('error_type', 'unknown')}"
+        close_reason = (
+            str(sess_reason)
+            if sess_reason is not None
+            else f"dialogue_error:{(diagnostic or {}).get('error_type', 'unknown')}"
         )
-    elif validation.get("status") == "PASS" and has_draft_selected:
+    elif validation.get("status") == "INSUFFICIENT":
+        if isinstance(draft, dict):
+            draft["selected"] = None
+        has_draft_selected = False
+        status = "PARTIAL"
+        close_reason = "insufficient_evidence"
+    elif not has_draft_selected:
+        status = "PARTIAL" if has_useful_evidence else "FAILED"
+        close_reason = "missing_proposal"
+    elif validation.get("status") == "PASS":
         status = "SUCCESS"
         close_reason = "completed"
     elif has_useful_evidence or has_draft_selected:
@@ -643,15 +1247,85 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         status = "FAILED"
         close_reason = "insufficient_evidence_and_no_draft"
 
-    limitations = []
+    limitations: list[str] = []
     if task is None:
-        limitations.append("M01 no produjo TaskSpec; ejecución parcial.")
-    if task is not None and not task.get("clarification_questions") and not final_dialogue_ok:
-        limitations.append(
-            f"El diálogo bilateral no concluyó una propuesta válida (close_reason={close_reason}); estado limitado a {status}."
-        )
+        limitations.append("No se produjo TaskSpec; ejecución parcial con evidencia recuperada.")
+    if task is not None and not task.get("clarification_questions"):
+        if not final_dialogue_ok:
+            limitations.append(
+                f"La sesión de diálogo no concluyó de forma válida (close_reason={close_reason}); estado limitado a {status}."
+            )
+        elif validation.get("status") == "INSUFFICIENT":
+            limitations.append(
+                "Cobertura insuficiente del corpus para sustentar una propuesta verificable; se cierra con selected=null sin inventar citas."
+            )
+        elif not has_draft_selected:
+            limitations.append(
+                "La ejecución cerró sin una propuesta estructurada ni cronograma elaborados; no se rellenaron campos con plantilla."
+            )
     if validation.get("status") not in (None, "PASS"):
         limitations.append(f"Validación: {validation.get('status')}")
+    if status == "SUCCESS":
+        sel_lims = (draft.get("selected") or {}).get("limitations") if isinstance(draft, dict) else None
+        if isinstance(sel_lims, list):
+            for item in sel_lims:
+                if isinstance(item, str) and item.strip() and item.strip() not in limitations:
+                    limitations.append(item.strip())
+    if not limitations:
+        limitations.append("Asistencia preliminar sujeta a revisión y aprobación de asesor humano.")
+
+    prelim_result = {
+        "run_id": run_id,
+        "request_id": request.get("request_id"),
+        "status": status,
+        "task": task,
+        "evidence": evidence,
+        "draft": draft,
+        "validation": validation,
+        "tokens_reported": tokens_reported,
+        "metrics": {"llm_calls": llm_calls, "sessions": sessions_executed},
+        "limitations": limitations,
+    }
+    report = _generate_report(prelim_result)
+    if callable(config.get("report_mutator")):
+        report = config["report_mutator"](report)
+
+    _emit_trace(
+        stage="report_generation",
+        session_id=active_session_id,
+        sender="report_generator",
+        receiver="user_proxy",
+        event_type="report.generated",
+        summary=f"Structured Markdown report generated (status={status}, selected={has_draft_selected})",
+        status="completed",
+    )
+
+    integrity = _verify_final_report_integrity(report, draft, evidence)
+    if not integrity.get("valid", True):
+        limitations.append(
+            "Control final de integridad rechazó citas bibliográficas fuera de los documentos aprobados."
+        )
+        if status == "SUCCESS":
+            status = "PARTIAL"
+            close_reason = "report_integrity_failed"
+
+    _emit_trace(
+        stage="final_control",
+        session_id=active_session_id,
+        sender="user_proxy",
+        receiver="report_generator",
+        event_type="control.final",
+        summary=(
+            "Final Python integrity check K passed"
+            if integrity.get("valid", True)
+            else f"Final Python integrity check K failed: unauthorized_ids={integrity.get('unauthorized_ids')}"
+        ),
+        status="PASS" if integrity.get("valid", True) else "FAILED",
+        extra={
+            "cited_ids": integrity.get("cited_ids", []),
+            "unauthorized_ids": integrity.get("unauthorized_ids", []),
+        },
+    )
 
     elapsed_s = round(max(0.0, time.monotonic() - started_at), 4)
     api_errors = sum(1 for a in attempts if isinstance(a, dict) and a.get("error_type") is not None)
@@ -670,6 +1344,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             "llm_calls": llm_calls,
             "close_reason": close_reason,
         },
+        record_role_exchange=False,
     )
 
     trace_path = None
@@ -697,14 +1372,16 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "validation": validation,
         "validation_initial": validation_initial,
         "validation_final": validation_final,
-        "report": None,
+        "report": report,
+        "roles": role_bus.snapshot(),
+        "role_exchanges": role_bus.exchanges,
         "camel_turn": camel_turn,
         "camel_turns": draft.get("camel_turns", []) if isinstance(draft, dict) else [],
-        "tokens_reported": None,
+        "tokens_reported": tokens_reported,
         "metrics": {
             "elapsed_s": elapsed_s,
             "llm_calls": llm_calls,
-            "tokens_reported": None,
+            "tokens_reported": tokens_reported,
             "sessions": sessions_executed,
             "retries": retries,
             "api_errors": api_errors,
@@ -720,5 +1397,4 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "attempts": attempts,
         "diagnostic": diagnostic,
     }
-    run_result["report"] = _generate_report(run_result)
     return run_result
