@@ -1,2 +1,7 @@
-# FUNDACION: I1 fija versiones tras A01 (AutoGen, CAMEL si compatible, LLM, pandas, numpy, scikit-learn, matplotlib/seaborn).
-# No instalar versiones arbitrarias; esta plantilla no implica que el stack funcione.
+# A01: candidato comprobado en Python 3.12; no es el entorno común de A03.
+# Este paquete exige NumPy < 2; no combinar con el lock actual de I2.
+autogen-agentchat==0.2.40
+camel-ai==0.2.80
+httpx==0.29.0
+mcp==1.30.0
+openai==3.61.0
