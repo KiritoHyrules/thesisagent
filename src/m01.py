@@ -16,6 +16,10 @@ from src.agents import (
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
+class EmptyCompletionError(ValueError):
+    """The response contains no usable text for the current role."""
+
+
 class _Budget:
     def __init__(self, client, *, calls, seconds, spacing):
         self.client = client
@@ -25,8 +29,12 @@ class _Budget:
         self.next_start = time.monotonic()
         self.calls = 0
         self.reason = None
+        self.stage = "provider_request"
+        self.http_status = None
 
     def create(self, **kwargs):
+        self.stage = "provider_request"
+        self.http_status = None
         now = time.monotonic()
         if self.calls >= self.max_calls:
             self.reason = CloseReason.CALL_LIMIT
@@ -42,7 +50,11 @@ class _Budget:
             raise TimeoutError(self.reason)
         self.calls += 1
         self.next_start = now + self.spacing
-        return self.client.with_options(timeout=self.deadline - now, max_retries=0).chat.completions.create(**kwargs)
+        client = self.client.with_options(timeout=self.deadline - now, max_retries=0)
+        response = client.chat.completions.with_raw_response.create(**kwargs)
+        self.stage = "provider_response"
+        self.http_status = response.status_code
+        return response.parse()
 
 
 def run(request, evidence, *, config, client, min_pairs=1):
@@ -68,20 +80,41 @@ def run(request, evidence, *, config, client, min_pairs=1):
         client=facade, async_client=object(),
     )
 
+    phase, role = "task_specification", "task_specifier"
+    diagnostic = None
+
+    def capture(exc):
+        status = getattr(exc, "status_code", None)
+        if type(status) is not int:
+            status = budget.http_status
+        return {
+            "phase": phase, "role": role, "stage": budget.stage,
+            "error_type": type(exc).__name__, "http_status": status if type(status) is int else None,
+        }
+
     def complete(system, payload):
+        budget.stage = "camel_backend"
+        budget.http_status = None
         answer = backend.run([
             {"role": "system", "content": system},
             {"role": "user", "content": payload},
         ])
-        return answer.choices[0].message.content
+        budget.stage = "provider_response"
+        choices = getattr(answer, "choices", None)
+        content = getattr(getattr(choices[0], "message", None), "content", None) if choices else None
+        if not isinstance(content, str) or not content.strip():
+            raise EmptyCompletionError("Completion has no text")
+        return content
 
     task_prompt = TextPrompt(TASK_SPECIFIER_PROMPT).format()
     task_keys = ("research_interest", "scope", "unknowns", "clarification_questions")
     try:
-        result = json.loads(complete(
+        text = complete(
             f"{task_prompt} Return JSON with these keys: {', '.join(task_keys)}.",
             json.dumps(request, ensure_ascii=False),
-        ))
+        )
+        budget.stage = "task_specification_decode"
+        result = json.loads(text)
         if (
             not isinstance(result, dict)
             or not all(isinstance(result.get(key), str) and result[key].strip() for key in task_keys[:2])
@@ -89,10 +122,10 @@ def run(request, evidence, *, config, client, min_pairs=1):
                        for key in task_keys[2:])
         ):
             raise ValueError("Invalid task specification")
-    except Exception:
+    except Exception as exc:
         return {"task": None,
                 "session": SessionResult(budget.reason or CloseReason.TURN_FAILED, 0, 0, ()),
-                "llm_calls": budget.calls}
+                "llm_calls": budget.calls, "diagnostic": capture(exc)}
 
     task = {key: result[key] for key in task_keys}
     task.update(
@@ -121,12 +154,17 @@ def run(request, evidence, *, config, client, min_pairs=1):
                                code_execution_config=False, human_input_mode="NEVER")
 
         def generate(_recipient, messages=None, sender=None, config=None):
+            budget.stage = "autogen_reply_callback"
             return True, complete(config, messages[-1]["content"])
 
         agent.register_reply([AssistantAgent], generate, config=system)
         agents[role] = agent
 
     def reply(turn):
+        nonlocal phase, role, diagnostic
+        phase, role = "bilateral", turn.role
+        budget.http_status = None
+        budget.stage = "autogen_send"
         recipient = agents[turn.role]
         sender = agents["analyst" if turn.role == "coordinator" else "coordinator"]
         payload = json.dumps({
@@ -134,11 +172,17 @@ def run(request, evidence, *, config, client, min_pairs=1):
             "close_only": turn.close_only, "may_close": turn.may_close,
             "dialogue": [{"role": m.role, "content": m.content} for m in turn.history],
         }, ensure_ascii=False)
-        sender.send(payload, recipient, request_reply=False, silent=True)
-        answer = recipient.generate_reply(sender=sender)
-        if isinstance(answer, str):
-            recipient.send(answer, sender, request_reply=False, silent=True)
-        return answer
+        try:
+            sender.send(payload, recipient, request_reply=False, silent=True)
+            budget.stage = "autogen_generate_reply"
+            answer = recipient.generate_reply(sender=sender)
+            if isinstance(answer, str):
+                budget.stage = "autogen_return"
+                recipient.send(answer, sender, request_reply=False, silent=True)
+            return answer
+        except Exception as exc:
+            diagnostic = capture(exc)
+            raise
 
     session = run_bilateral(
         reply, task=task, evidence=evidence, max_calls=budget.max_calls - budget.calls,
@@ -146,4 +190,7 @@ def run(request, evidence, *, config, client, min_pairs=1):
     )
     if budget.reason:
         session = SessionResult(budget.reason, session.pairs, session.calls, session.history)
-    return {"task": task, "session": session, "llm_calls": budget.calls}
+    result = {"task": task, "session": session, "llm_calls": budget.calls}
+    if diagnostic is not None:
+        result["diagnostic"] = diagnostic
+    return result

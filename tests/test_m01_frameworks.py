@@ -57,11 +57,15 @@ class FrameworkTests(unittest.TestCase):
         def request_handler(request):
             payload = json.loads(request.content)
             calls.append((now[0], payload))
+            reply = next(replies)
+            if isinstance(reply, int):
+                return httpx.Response(reply, json={"error": {"message": "private test detail"}})
             return httpx.Response(200, json={
                 "id": f"synthetic-{len(calls)}", "object": "chat.completion", "created": 1,
                 "model": "gemini-3.1-flash-lite",
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": next(replies)},
-                             "finish_reason": "stop"}],
+                "choices": reply if isinstance(reply, list) else [
+                    {"index": 0, "message": {"role": "assistant", "content": reply}, "finish_reason": "stop"},
+                ],
             })
 
         base = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -116,3 +120,35 @@ class FrameworkTests(unittest.TestCase):
         self.assertEqual((result["llm_calls"], len(calls)), (1, 1))
         self.assertEqual(result["task"]["unknowns"], ["problem", "data", "skills", "timeline"])
         self.assertEqual(result["task"]["clarification_questions"], ["What problem do you want to solve?"])
+
+    def test_first_coordinator_failure_distinguishes_http_from_empty_completion(self):
+        request = {"request_id": "synthetic", "query": "Assess fixture coverage", "months": 4}
+        task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
+        for response, stage, error, status in (
+            (429, "provider_request", "RateLimitError", 429),
+            ([], "provider_response", "EmptyCompletionError", 200),
+        ):
+            with self.subTest(response=response):
+                result, calls = self.run_mock(request, (task, response))
+                self.assertEqual((result["llm_calls"], len(calls)), (2, 2))
+                self.assertEqual(result["session"].reason, CloseReason.TURN_FAILED)
+                self.assertEqual(result["session"].history, ())
+                self.assertEqual(result["diagnostic"], {
+                    "phase": "bilateral", "role": "coordinator", "stage": stage,
+                    "error_type": error, "http_status": status,
+                })
+                self.assertNotIn("private test detail", repr(result))
+                self.assertNotIn("api_key", repr(result))
+
+    def test_autogen_callback_failure_does_not_reuse_task_specifier_http_status(self):
+        request = {"request_id": "synthetic", "query": "Assess fixture coverage", "months": 4}
+        task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
+        with patch("autogen.AssistantAgent.generate_reply", side_effect=RuntimeError("private callback detail")):
+            result, calls = self.run_mock(request, (task,))
+        self.assertEqual(result["session"].reason, CloseReason.TURN_FAILED)
+        self.assertEqual((result["llm_calls"], len(calls)), (1, 1))
+        self.assertEqual(result["diagnostic"], {
+            "phase": "bilateral", "role": "coordinator", "stage": "autogen_generate_reply",
+            "error_type": "RuntimeError", "http_status": None,
+        })
+        self.assertNotIn("private callback detail", repr(result))
