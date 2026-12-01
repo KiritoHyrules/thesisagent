@@ -1,1 +1,82 @@
-[]
+[
+  {
+    "rule_id": "GR001",
+    "condition": "REF_UNKNOWN, CLAIM_UNSUPPORTED o fase preventiva",
+    "guidance": "Citar exclusivamente document_id presentes en EvidencePack.documents con URL sintácticamente válida (http/https); no inventar referencias, no atribuir resultados ni métodos no respaldados por la fuente y no usar resúmenes ausentes como respaldo.",
+    "source_url": null,
+    "source_note": "Política de ingeniería del proyecto (docs/PLAN_OPERATIVO.md §5.3 y docs/CONTROL_CALIDAD.md §1) para impedir alucinación bibliográfica.",
+    "kind": "design_policy"
+  },
+  {
+    "rule_id": "GR002",
+    "condition": "DATA_ACCESS_UNKNOWN o restricción de acceso a datos en TaskSpec",
+    "guidance": "Nunca asumir disponibilidad confirmada de datos privados, bancarios, clínicos o empresariales sin permiso verificado; explicitar la condición de autorización o proponer un conjunto de datos público o anonimizado equivalente.",
+    "source_url": null,
+    "source_note": "Política de ingeniería del proyecto (docs/CONTROL_CALIDAD.md §1 y docs/PLAN_OPERATIVO.md §13.1) para diferenciar datos restringidos sin permiso de inexistencia de datos.",
+    "kind": "design_policy"
+  },
+  {
+    "rule_id": "GR003",
+    "condition": "METHOD_MISMATCH, CONSTRAINT_VIOLATION o restricciones de hardware, presupuesto o enfoque en TaskSpec",
+    "guidance": "Alinear la metodología a la pregunta, datos, habilidades, presupuesto y hardware disponible; no forzar machine learning ni entrenamiento pesado cuando no corresponde al problema o excede las capacidades declaradas.",
+    "source_url": "https://doi.org/10.3390/make3020020",
+    "source_note": "Adaptación de comprensión de negocio/datos y viabilidad técnica en CRISP-ML(Q) (Studer et al., 2021).",
+    "kind": "methodological"
+  },
+  {
+    "rule_id": "GR004",
+    "condition": "METRIC_MISMATCH",
+    "guidance": "Definir métricas o criterios de evaluación verificables y coherentes con el método y la pregunta de investigación, especificando línea base, denominador y protocolo de comparación.",
+    "source_url": "https://doi.org/10.3390/make3020020",
+    "source_note": "Adaptación de fase de evaluación y criterios de éxito en CRISP-ML(Q) (Studer et al., 2021).",
+    "kind": "methodological"
+  },
+  {
+    "rule_id": "GR005",
+    "condition": "PLAN_OUT_OF_RANGE o restricción de plazo (months) en TaskSpec",
+    "guidance": "Ajustar plan[{activity, start_week, end_week}] con semanas enteras válidas (1 <= start_week <= end_week <= months * 4) dentro del plazo disponible del estudiante con hitos factibles.",
+    "source_url": null,
+    "source_note": "Política de ingeniería del proyecto (docs/PLAN_OPERATIVO.md §5.3 y results/decisions/A03.md).",
+    "kind": "design_policy"
+  },
+  {
+    "rule_id": "GR006",
+    "condition": "EMPTY_EVIDENCE",
+    "guidance": "Declarar cobertura insuficiente (ValidationResult.status='INSUFFICIENT', RunResult.status='PARTIAL', selected=null) sin forzar resultados con score 0 ni inventar fuentes; explicar la limitación en RunResult.limitations y sugerir reformulación o fuentes externas.",
+    "source_url": null,
+    "source_note": "Política de ingeniería del proyecto (docs/PLAN_OPERATIVO.md §4.1 y §5.2).",
+    "kind": "design_policy"
+  },
+  {
+    "rule_id": "GR007",
+    "condition": "MISSING_ADVISOR_DISCLAIMER o fase preventiva",
+    "guidance": "Incluir en selected.limitations un aviso explícito de que la propuesta constituye asistencia preliminar y requiere revisión y aprobación de un asesor humano, sin garantizar originalidad ni aprobación institucional.",
+    "source_url": null,
+    "source_note": "Política de ingeniería del proyecto (docs/CONTROL_CALIDAD.md §4 y results/qa/risks.csv R16).",
+    "kind": "design_policy"
+  },
+  {
+    "rule_id": "GR008",
+    "condition": "MISSING_REQUIRED_FIELD",
+    "guidance": "Completar de forma sustantiva los 7 campos bloqueantes de DraftProposal.selected (question, objective, methodology, data_requirements, evaluation_metrics, plan, reference_ids) y los campos requeridos complementarios (alternatives, title, limitations, assumptions).",
+    "source_url": null,
+    "source_note": "Política de ingeniería del proyecto (docs/PLAN_OPERATIVO.md §5.3, §7 y results/decisions/A03.md).",
+    "kind": "design_policy"
+  },
+  {
+    "rule_id": "GR009",
+    "condition": "Fase preventiva con contexto institucional FIIS-UNI o alcance de Ingeniería de Sistemas",
+    "guidance": "Referenciar únicamente líneas de investigación verificadas del inventario institucional (data/research_lines.csv) preservando explícitamente su estado 'preliminary' sin atribuir aprobación normativa oficial no verificada.",
+    "source_url": "https://www.fiis.uni.edu.pe/lineas-de-investigacion",
+    "source_note": "Inventario preliminar de líneas de investigación de FIIS-UNI recopilado por I2 en data/research_lines.csv (status=preliminary); no constituye normativa vigente verificada.",
+    "kind": "institutional"
+  },
+  {
+    "rule_id": "GR010",
+    "condition": "ROLE_FORMAT",
+    "guidance": "Respetar estrictamente el protocolo bilateral CAMEL: Coordinator emite únicamente 'Instruction:' e 'Input:' (o '<CAMEL_TASK_DONE>') y Data Analyst emite 'Solution:' y 'Next request.' sin inversión de rol.",
+    "source_url": null,
+    "source_note": "Política de ingeniería del proyecto (docs/PLAN_OPERATIVO.md §4.1 y results/poc/I3.md §5.1).",
+    "kind": "design_policy"
+  }
+]
