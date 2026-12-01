@@ -680,6 +680,121 @@ class V03RunnerTests(unittest.TestCase):
             self.assertNotIn(run_v03.SIMULATION_BANNER, fmeta["title"])
             self.assertEqual(Path(fmeta["path"]).read_bytes()[:8], PNG_MAGIC)
 
+    def test_resume_rejects_checkpoint_reuse_when_cases_config_or_freeze_change(self) -> None:
+        run_dir = self.tmp_path / "identity_guard_run"
+        first = run_v03.run_v03_batch(CASES_DEV, run_dir=run_dir, execute_live=False)
+        self.assertEqual(first["checkpoints_executed"], 8)
+        self.assertEqual(first["checkpoints_reused"], 0)
+
+        batch_meta = json.loads((run_dir / "batch_summary.json").read_text(encoding="utf-8"))
+        self.assertIn("execution_identity", batch_meta)
+        ckpt_meta = json.loads((run_dir / "checkpoints" / "DEV01__A__r1.json").read_text(encoding="utf-8"))
+        self.assertIn("checkpoint_identity", ckpt_meta)
+        for key in ("mode", "cases_sha256", "cases_file_sha256", "config_sha256", "freeze_sha256"):
+            self.assertIn(key, ckpt_meta["checkpoint_identity"])
+        self.assertIn("case_sha256", ckpt_meta["checkpoint_identity"])
+
+        # Prepare mutated DEV01 query preserving exact case_ids (Farid's exact scenario)
+        dev_rows = ev.load_cases(CASES_DEV)
+        mutated_all_cases = self.tmp_path / "cases_dev_mutated_query.csv"
+        with mutated_all_cases.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(ev.CASES_COLUMNS))
+            writer.writeheader()
+            for row in dev_rows:
+                updated = dict(row)
+                if updated["case_id"] == "DEV01":
+                    updated["query"] = updated["query"] + " — variante de consulta modificada"
+                writer.writerow(updated)
+
+        mutated_single_dev01 = self.tmp_path / "cases_dev01_only_mutated.csv"
+        with mutated_single_dev01.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(ev.CASES_COLUMNS))
+            writer.writeheader()
+            d01 = dict(next(r for r in dev_rows if r["case_id"] == "DEV01"))
+            d01["query"] = d01["query"] + " — otra consulta distinta"
+            writer.writerow(d01)
+
+        freeze_file = self.tmp_path / "freeze_v1.json"
+        run_v03._write_json_atomic(freeze_file, run_v03.build_freeze_manifest(CASES_DEV))
+
+        def never_run(req, *, config=None):
+            self.fail("Stale run_dir mismatch must be rejected before invoking any arm runner")
+
+        # 1. With batch_summary.json present: changing query/cases, effective config, or freeze must fail
+        for label, kwargs in (
+            ("mutated_dev01_query", {"cases_path": mutated_all_cases}),
+            ("single_dev01_subset", {"cases_path": mutated_single_dev01}),
+            ("temperature_override", {"cases_path": CASES_DEV, "config_override": {"temperature": 0.4}}),
+            ("max_pairs_override", {"cases_path": CASES_DEV, "config_override": {"max_pairs": 1}}),
+            ("repetitions_changed", {"cases_path": CASES_DEV, "repeat_case_ids": ["DEV01"], "repetitions": 2}),
+            ("arms_changed", {"cases_path": CASES_DEV, "arms": "A"}),
+            ("freeze_added", {"cases_path": CASES_DEV, "freeze_path": freeze_file}),
+        ):
+            with self.subTest(phase="with_batch_summary", case=label):
+                with self.assertRaisesRegex(RuntimeError, "CHECKPOINT_IDENTITY_MISMATCH"):
+                    run_v03.run_v03_batch(
+                        kwargs["cases_path"],
+                        run_dir=run_dir,
+                        freeze_path=kwargs.get("freeze_path"),
+                        config_override=kwargs.get("config_override"),
+                        repeat_case_ids=kwargs.get("repeat_case_ids"),
+                        repetitions=kwargs.get("repetitions"),
+                        arms=kwargs.get("arms", "AB"),
+                        execute_live=False,
+                        baseline_runner=never_run,
+                        multiagent_runner=never_run,
+                    )
+
+        # 2. Even if batch_summary.json is absent (interrupted mid-run), per-checkpoint identity rejects reuse
+        (run_dir / "batch_summary.json").unlink()
+        for label, kwargs in (
+            ("mutated_dev01_query", {"cases_path": mutated_all_cases}),
+            ("single_dev01_subset", {"cases_path": mutated_single_dev01}),
+            ("temperature_override", {"cases_path": CASES_DEV, "config_override": {"temperature": 0.4}}),
+            ("freeze_added", {"cases_path": CASES_DEV, "freeze_path": freeze_file}),
+        ):
+            with self.subTest(phase="checkpoints_only", case=label):
+                with self.assertRaisesRegex(RuntimeError, "CHECKPOINT_IDENTITY_MISMATCH"):
+                    run_v03.run_v03_batch(
+                        kwargs["cases_path"],
+                        run_dir=run_dir,
+                        freeze_path=kwargs.get("freeze_path"),
+                        config_override=kwargs.get("config_override"),
+                        execute_live=False,
+                        baseline_runner=never_run,
+                        multiagent_runner=never_run,
+                    )
+
+        # 3. Different freeze.json against a freeze-bound run_dir must also be rejected
+        frozen_run_dir = self.tmp_path / "frozen_identity_run"
+        run_v03.run_v03_batch(CASES_DEV, run_dir=frozen_run_dir, freeze_path=freeze_file, execute_live=False)
+        freeze_file_v2 = self.tmp_path / "freeze_v2.json"
+        manifest_v2 = run_v03.build_freeze_manifest(CASES_DEV, notes="different freeze instance")
+        run_v03._write_json_atomic(freeze_file_v2, manifest_v2)
+        with self.assertRaisesRegex(RuntimeError, "CHECKPOINT_IDENTITY_MISMATCH"):
+            run_v03.run_v03_batch(
+                CASES_DEV,
+                run_dir=frozen_run_dir,
+                freeze_path=freeze_file_v2,
+                execute_live=False,
+                baseline_runner=never_run,
+                multiagent_runner=never_run,
+            )
+
+        # 4. Legacy checkpoint without checkpoint_identity must not be silently reused
+        legacy_ckpt = run_dir / "checkpoints" / "DEV01__A__r1.json"
+        legacy_payload = json.loads(legacy_ckpt.read_text(encoding="utf-8"))
+        legacy_payload.pop("checkpoint_identity", None)
+        run_v03._write_json_atomic(legacy_ckpt, legacy_payload)
+        with self.assertRaisesRegex(RuntimeError, "CHECKPOINT_IDENTITY_MISMATCH"):
+            run_v03.run_v03_batch(
+                CASES_DEV,
+                run_dir=run_dir,
+                execute_live=False,
+                baseline_runner=never_run,
+                multiagent_runner=never_run,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -117,6 +117,17 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _sha256_canonical(payload: Any) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _write_json_atomic(path: Path, payload: Any) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
@@ -857,6 +868,155 @@ def _infer_checkpoint_mode(payload: dict[str, Any]) -> str | None:
     return None
 
 
+_IDENTITY_HASH_KEYS = (
+    "cases_sha256",
+    "cases_file_sha256",
+    "config_sha256",
+    "freeze_sha256",
+    "freeze_identity_sha256",
+)
+
+
+def _load_effective_run_config(
+    config_override: dict[str, Any] | None,
+    *,
+    repo_root: Path = ROOT,
+) -> dict[str, Any]:
+    if repo_root != ROOT and (repo_root / "config" / "project.json").is_file():
+        repo_cfg = json.loads((repo_root / "config" / "project.json").read_text(encoding="utf-8"))
+        merged_override = dict(repo_cfg)
+        if config_override:
+            merged_override.update(config_override)
+        return ev.load_project_config(merged_override)
+    return ev.load_project_config(config_override)
+
+
+def _compute_execution_identity(
+    *,
+    resolved_cases: Path,
+    cases: list[dict[str, str]],
+    cfg: dict[str, Any],
+    arms: str,
+    eff_repeat_ids: list[str],
+    eff_repetitions: int,
+    expected_mode: str,
+    freeze_sha256: str | None,
+    freeze_data: dict[str, Any] | None,
+    repo_root: Path,
+) -> tuple[dict[str, Any], dict[str, str], dict[str, Any]]:
+    cases_file_sha256 = _sha256_file(resolved_cases)
+    case_hashes: dict[str, str] = {
+        c["case_id"]: _sha256_canonical({col: str(c.get(col, "")).strip() for col in ev.CASES_COLUMNS})
+        for c in cases
+    }
+    cases_sha256 = _sha256_canonical(
+        [
+            {
+                "case_id": c["case_id"],
+                "case_sha256": case_hashes[c["case_id"]],
+                "cases_file_sha256": cases_file_sha256,
+            }
+            for c in cases
+        ]
+    )
+    project_json_path = repo_root / "config" / "project.json"
+    project_json_sha256 = _sha256_file(project_json_path) if project_json_path.is_file() else None
+    effective_config_snapshot = {
+        "project_json_sha256": project_json_sha256,
+        "config": _sanitize_config_for_record(cfg),
+        "arms": arms,
+        "repeat_case_ids": list(eff_repeat_ids),
+        "repetitions": int(eff_repetitions),
+    }
+    config_sha256 = _sha256_canonical(effective_config_snapshot)
+    freeze_identity_sha256 = (
+        _sha256_canonical({"freeze_sha256": freeze_sha256, "freeze": freeze_data})
+        if freeze_data is not None
+        else None
+    )
+    identity = {
+        "mode": expected_mode,
+        "cases_sha256": cases_sha256,
+        "cases_file_sha256": cases_file_sha256,
+        "config_sha256": config_sha256,
+        "freeze_sha256": freeze_sha256,
+        "freeze_identity_sha256": freeze_identity_sha256,
+    }
+    return identity, case_hashes, effective_config_snapshot
+
+
+def _verify_batch_identity(
+    existing_summary: dict[str, Any],
+    expected_identity: dict[str, Any],
+    run_root: Path,
+) -> None:
+    expected_mode = expected_identity["mode"]
+    existing_mode = _infer_checkpoint_mode(existing_summary)
+    if existing_mode != expected_mode:
+        raise RuntimeError(
+            f"CHECKPOINT_MODE_MISMATCH: run_dir={run_root} contains mode={existing_mode!r}, "
+            f"cannot run in mode={expected_mode!r}"
+        )
+    existing_ident = existing_summary.get("execution_identity")
+    if not isinstance(existing_ident, dict):
+        raise RuntimeError(
+            f"CHECKPOINT_IDENTITY_MISMATCH: batch_summary.json in {run_root} lacks execution_identity metadata"
+        )
+    diffs = [
+        f"{key}: checkpoint={existing_ident.get(key)!r} != current={expected_identity.get(key)!r}"
+        for key in _IDENTITY_HASH_KEYS
+        if existing_ident.get(key) != expected_identity.get(key)
+    ]
+    if diffs:
+        raise RuntimeError(
+            f"CHECKPOINT_IDENTITY_MISMATCH: run_dir={run_root} does not match current run ({'; '.join(diffs)})"
+        )
+
+
+def _verify_checkpoint_payload_identity(
+    ckpt_payload: dict[str, Any],
+    expected_identity: dict[str, Any],
+    case_hashes: dict[str, str],
+    ckpt_name: str,
+    *,
+    expected_case_id: str | None = None,
+    expected_system: str | None = None,
+    expected_repeat_id: int | None = None,
+) -> None:
+    expected_mode = expected_identity["mode"]
+    ckpt_mode = _infer_checkpoint_mode(ckpt_payload)
+    if ckpt_mode != expected_mode:
+        raise RuntimeError(
+            f"CHECKPOINT_MODE_MISMATCH: checkpoint {ckpt_name} has mode={ckpt_mode!r}, "
+            f"cannot reuse in mode={expected_mode!r}"
+        )
+    ckpt_ident = ckpt_payload.get("checkpoint_identity")
+    if not isinstance(ckpt_ident, dict):
+        raise RuntimeError(
+            f"CHECKPOINT_IDENTITY_MISMATCH: checkpoint {ckpt_name} lacks checkpoint_identity metadata"
+        )
+    diffs = [
+        f"{key}: checkpoint={ckpt_ident.get(key)!r} != current={expected_identity.get(key)!r}"
+        for key in _IDENTITY_HASH_KEYS
+        if ckpt_ident.get(key) != expected_identity.get(key)
+    ]
+    cid = str(ckpt_ident.get("case_id") or "")
+    if expected_case_id is not None and cid != expected_case_id:
+        diffs.append(f"case_id: checkpoint={cid!r} != current={expected_case_id!r}")
+    if expected_system is not None and ckpt_ident.get("system") != expected_system:
+        diffs.append(f"system: checkpoint={ckpt_ident.get('system')!r} != current={expected_system!r}")
+    if expected_repeat_id is not None and ckpt_ident.get("repeat_id") != expected_repeat_id:
+        diffs.append(f"repeat_id: checkpoint={ckpt_ident.get('repeat_id')!r} != current={expected_repeat_id!r}")
+    if cid not in case_hashes:
+        diffs.append(f"case_id {cid!r} is absent from current selected cases")
+    elif ckpt_ident.get("case_sha256") != case_hashes[cid]:
+        diffs.append(f"case_sha256 mismatch for {cid!r}")
+    if diffs:
+        raise RuntimeError(
+            f"CHECKPOINT_IDENTITY_MISMATCH: checkpoint {ckpt_name} cannot be reused ({'; '.join(diffs)})"
+        )
+
+
 def _merge_preserving_existing_csv(
     path: Path,
     fieldnames: tuple[str, ...] | list[str],
@@ -1058,7 +1218,7 @@ def run_v03_batch(
     """Execute or resume a paired V03 A/B batch with checkpointing and R08 privacy redaction."""
     resolved_cases = Path(cases_path)
     cases = ev.load_cases(resolved_cases)
-    cfg = ev.load_project_config(config_override)
+    cfg = _load_effective_run_config(config_override, repo_root=repo_root)
 
     expected_mode = MODE_LIVE if execute_live else MODE_DRY_RUN
 
@@ -1097,26 +1257,34 @@ def run_v03_batch(
         if mismatches:
             raise RuntimeError("FREEZE_MISMATCH: " + "; ".join(mismatches))
 
+    execution_identity, case_hashes, effective_config_snapshot = _compute_execution_identity(
+        resolved_cases=resolved_cases,
+        cases=cases,
+        cfg=cfg,
+        arms=arms,
+        eff_repeat_ids=eff_repeat_ids,
+        eff_repetitions=eff_repetitions,
+        expected_mode=expected_mode,
+        freeze_sha256=freeze_sha256,
+        freeze_data=freeze_data,
+        repo_root=repo_root,
+    )
+
     run_root = Path(run_dir)
     existing_summary_path = run_root / "batch_summary.json"
     if existing_summary_path.is_file():
         existing_summary = json.loads(existing_summary_path.read_text(encoding="utf-8"))
-        existing_mode = _infer_checkpoint_mode(existing_summary)
-        if existing_mode != expected_mode:
-            raise RuntimeError(
-                f"CHECKPOINT_MODE_MISMATCH: run_dir={run_root} contains mode={existing_mode!r}, "
-                f"cannot run in mode={expected_mode!r}"
-            )
+        _verify_batch_identity(existing_summary, execution_identity, run_root)
     ckpt_dir = run_root / "checkpoints"
     if ckpt_dir.is_dir():
         for existing_ckpt in sorted(ckpt_dir.glob("*.json")):
             ckpt_payload = json.loads(existing_ckpt.read_text(encoding="utf-8"))
-            ckpt_mode = _infer_checkpoint_mode(ckpt_payload)
-            if ckpt_mode != expected_mode:
-                raise RuntimeError(
-                    f"CHECKPOINT_MODE_MISMATCH: checkpoint {existing_ckpt.name} has mode={ckpt_mode!r}, "
-                    f"cannot reuse in mode={expected_mode!r}"
-                )
+            _verify_checkpoint_payload_identity(
+                ckpt_payload,
+                execution_identity,
+                case_hashes,
+                existing_ckpt.name,
+            )
     traces_dir = run_root / "traces"
     traces_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1191,12 +1359,15 @@ def run_v03_batch(
                 ckpt_file = _checkpoint_path(run_root, case_id, sys_label, repeat_id)
                 if ckpt_file.is_file():
                     run_res = json.loads(ckpt_file.read_text(encoding="utf-8"))
-                    ckpt_mode = _infer_checkpoint_mode(run_res)
-                    if ckpt_mode != expected_mode:
-                        raise RuntimeError(
-                            f"CHECKPOINT_MODE_MISMATCH: checkpoint {ckpt_file.name} has mode={ckpt_mode!r}, "
-                            f"cannot reuse in mode={expected_mode!r}"
-                        )
+                    _verify_checkpoint_payload_identity(
+                        run_res,
+                        execution_identity,
+                        case_hashes,
+                        ckpt_file.name,
+                        expected_case_id=case_id,
+                        expected_system=sys_label,
+                        expected_repeat_id=repeat_id,
+                    )
                     checkpoints_reused += 1
                 else:
                     arm_cfg = dict(cfg)
@@ -1212,6 +1383,13 @@ def run_v03_batch(
                     run_res = runner(dict(req), config=arm_cfg)
                     run_res["mode"] = expected_mode
                     run_res["dry_run"] = not execute_live
+                    run_res["checkpoint_identity"] = {
+                        **execution_identity,
+                        "case_id": case_id,
+                        "system": sys_label,
+                        "repeat_id": repeat_id,
+                        "case_sha256": case_hashes[case_id],
+                    }
                     reported_calls = (run_res.get("metrics") or {}).get("llm_calls")
                     if (
                         execute_live
@@ -1306,8 +1484,12 @@ def run_v03_batch(
         "mode": expected_mode,
         "dry_run": not execute_live,
         "arms": arms,
-        "cases_sha256": _sha256_file(resolved_cases),
+        "cases_sha256": execution_identity["cases_sha256"],
+        "cases_file_sha256": execution_identity["cases_file_sha256"],
+        "config_sha256": execution_identity["config_sha256"],
         "freeze_sha256": freeze_sha256,
+        "execution_identity": execution_identity,
+        "effective_config": effective_config_snapshot,
         "blind_seed": blind_seed,
         "repeat_case_ids": eff_repeat_ids,
         "repetitions": eff_repetitions,
