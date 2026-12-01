@@ -1,0 +1,5 @@
+{"event_type": "task_spec", "status": "completed"}
+{"event_type": "evidence", "documents": 0}
+{"event_type": "validation.initial", "status": null}
+{"event_type": "validation.final", "status": null}
+{"event_type": "run.end", "status": "PARTIAL", "run_id": "R2"}

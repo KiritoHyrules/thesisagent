@@ -12,13 +12,24 @@ from src.m02_evidence import build_evidence
 from src.validation import validate_proposal, grounding_hints
 
 
+def _load_project_config():
+    try:
+        return json.loads(Path("config/project.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {}
+
+_PROJECT = _load_project_config()
+
 _DEFAULT_CONFIG = {
-    "max_calls": 18,
-    "max_seconds": 180,
-    "max_pairs": 2,
+    "max_calls": _PROJECT.get("max_calls", 18),
+    "max_seconds": _PROJECT.get("max_seconds", 180),
+    "max_pairs": _PROJECT.get("max_pairs", 3),
     "min_pairs": 1,
-    "model": "gemini-3.1-flash-lite",
-    "project_rate_limit_candidate": {"min_request_spacing_seconds": 5},
+    "model": _PROJECT.get("model", "gemini-3.1-flash-lite"),
+    "project_rate_limit_candidate": _PROJECT.get("project_rate_limit_candidate", {"min_request_spacing_seconds": 5}),
+    "corpus_path": _PROJECT.get("corpus_path", "data/documents.csv"),
+    "rules_path": _PROJECT.get("rules_path", "data/grounding_rules.json"),
+    "results_dir": _PROJECT.get("results_dir", "results/runs"),
 }
 
 
@@ -224,11 +235,13 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             trace_path = str(rdir / f"trace_{request.get('request_id')}.jsonl")
             turns = draft.get("camel_turns", []) if isinstance(draft, dict) else []
             with open(trace_path, "w", encoding="utf-8") as f:
-                f.write(json.dumps({"event": "task_spec", "status": "completed"}, ensure_ascii=False) + "\n")
-                f.write(json.dumps({"event": "evidence", "documents": len(evidence.get("documents") or [])}, ensure_ascii=False) + "\n")
-                f.write(json.dumps({"event": "validation", "status": validation.get("status")}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"event_type": "task_spec", "status": "completed"}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"event_type": "evidence", "documents": len(evidence.get("documents") or [])}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"event_type": "validation.initial", "status": validation.get("status")}, ensure_ascii=False) + "\n")
                 for t in turns:
-                    f.write(json.dumps({"event": "camel.turn", "valid": t["valid"], "role": t["role"], "sequence": t["sequence"], "status": t["status"]}, ensure_ascii=False) + "\n")
+                    f.write(json.dumps({"event_type": "camel.turn", "valid": t["valid"], "role": t["role"], "sequence": t["sequence"], "status": t["status"]}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"event_type": "validation.final", "status": validation.get("status")}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"event_type": "run.end", "status": status, "run_id": request.get("request_id")}, ensure_ascii=False) + "\n")
         except OSError:
             trace_path = None
     run_result = {

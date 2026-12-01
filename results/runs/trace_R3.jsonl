@@ -1,0 +1,5 @@
+{"event_type": "task_spec", "status": "completed"}
+{"event_type": "evidence", "documents": 5}
+{"event_type": "validation.initial", "status": "PASS"}
+{"event_type": "validation.final", "status": "PASS"}
+{"event_type": "run.end", "status": "NEEDS_CLARIFICATION", "run_id": "R3"}

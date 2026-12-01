@@ -70,11 +70,13 @@ class PipelineTests(unittest.TestCase):
             with open(result["trace_path"], encoding="utf-8") as f:
                 for line in f:
                     events.append(json.loads(line))
-            names = [e["event"] for e in events]
+            names = [e["event_type"] for e in events]
             self.assertIn("task_spec", names)
             self.assertIn("evidence", names)
-            self.assertIn("validation", names)
+            self.assertIn("validation.initial", names)
             self.assertIn("camel.turn", names)
+            self.assertIn("validation.final", names)
+            self.assertIn("run.end", names)
 
     @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
     @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
