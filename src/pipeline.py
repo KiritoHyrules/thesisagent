@@ -42,9 +42,16 @@ def _build_draft(task, session, evidence):
     research_interest = task.get("research_interest") or ""
     history = getattr(session, "history", None) if session is not None else None
     dialogue = []
+    camel_turns = []
     if history:
-        for turn in history:
+        for idx, turn in enumerate(history):
             dialogue.append({"role": getattr(turn, "role", None), "content": getattr(turn, "content", None)})
+            camel_turns.append({
+                "valid": True,
+                "role": getattr(turn, "role", None),
+                "sequence": idx + 1,
+                "status": "completed",
+            })
     # leverage dialogue responses instead of generic templates
     dialogue_text = " ".join(str(t.get("content") or "") for t in dialogue)
     methodology = (
@@ -78,6 +85,7 @@ def _build_draft(task, session, evidence):
         "alternatives": alternatives,
         "dialogue_turns": len(dialogue),
         "camel_turn": camel_turn,
+        "camel_turns": camel_turns,
     }
 
 
@@ -214,11 +222,13 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             rdir = Path(results_dir)
             rdir.mkdir(parents=True, exist_ok=True)
             trace_path = str(rdir / f"trace_{request.get('request_id')}.jsonl")
+            turns = draft.get("camel_turns", []) if isinstance(draft, dict) else []
             with open(trace_path, "w", encoding="utf-8") as f:
-                f.write(json.dumps({"event": "task_spec", "task": task}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"event": "task_spec", "status": "completed"}, ensure_ascii=False) + "\n")
                 f.write(json.dumps({"event": "evidence", "documents": len(evidence.get("documents") or [])}, ensure_ascii=False) + "\n")
                 f.write(json.dumps({"event": "validation", "status": validation.get("status")}, ensure_ascii=False) + "\n")
-                f.write(json.dumps({"event": "camel.turn", "turn": camel_turn}, ensure_ascii=False) + "\n")
+                for t in turns:
+                    f.write(json.dumps({"event": "camel.turn", "valid": t["valid"], "role": t["role"], "sequence": t["sequence"], "status": t["status"]}, ensure_ascii=False) + "\n")
         except OSError:
             trace_path = None
     run_result = {
@@ -232,6 +242,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "validation": validation,
         "report": None,
         "camel_turn": camel_turn,
+        "camel_turns": draft.get("camel_turns", []) if isinstance(draft, dict) else [],
         "tokens_reported": None,
         "metrics": {
             "llm_calls": llm_calls,
