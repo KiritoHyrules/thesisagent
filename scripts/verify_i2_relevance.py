@@ -48,13 +48,13 @@ def main():
               'mean_precision_at_5': sum(m['precision_at_5'] for m in metrics.values()) / len(metrics),
               'judged_pairs': len(packet['cases']), 'ranking_reproduced': True,
               'scope': 'I2 assisted development judgments only; I3 independent review pending'}
-    (OUT / 'metrics.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    (OUT / 'metrics.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
     # Never overwrite a human-filled evaluation: generate a separate blank template.
-    (OUT / 'i3_blank_template.json').write_text(json.dumps({'cases': independent}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    (OUT / 'i3_blank_template.json').write_text(json.dumps({'cases': independent}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
     names = ['judgments_farid.json', 'source_evidence.json', 'metrics.json', 'i3_blank_template.json', 'README.md']
     manifest = {name: hashlib.sha256((OUT / name).read_bytes()).hexdigest() for name in names}
     manifest['../../../scripts/verify_i2_relevance.py'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    (OUT / 'sha256_manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+    (OUT / 'sha256_manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8', newline='\n')
     print(json.dumps(report, ensure_ascii=False))
 
 
