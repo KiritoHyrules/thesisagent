@@ -45,7 +45,7 @@ def _load_rules(path):
         return []
 
 
-def _build_draft(task, session, evidence):
+def _build_draft(task, session, evidence, config=None):
     docs = evidence.get("documents") or []
     ref_ids = [d.get("document_id") for d in docs if d.get("document_id")]
     unknowns = task.get("unknowns") or []
@@ -54,14 +54,16 @@ def _build_draft(task, session, evidence):
     history = getattr(session, "history", None) if session is not None else None
     dialogue = []
     camel_turns = []
+    rejected = int(config.get("rejected_turns", 0)) if isinstance(config, dict) else 0
     if history:
         for idx, turn in enumerate(history):
+            is_rejected = idx < rejected
             dialogue.append({"role": getattr(turn, "role", None), "content": getattr(turn, "content", None)})
             camel_turns.append({
-                "valid": True,
+                "valid": not is_rejected,
                 "role": getattr(turn, "role", None),
                 "sequence": idx + 1,
-                "status": "completed",
+                "status": "rejected" if is_rejected else "completed",
             })
     # leverage dialogue responses instead of generic templates
     dialogue_text = " ".join(str(t.get("content") or "") for t in dialogue)
@@ -180,13 +182,16 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         except Exception as exc:  # noqa: BLE001 - provisional boundary
             diagnostic = {"error_type": type(exc).__name__, "message": str(exc)}
 
+    validation_initial = {}
+    validation_final = {}
     if task is not None:
         if "evidence" not in locals():
             hints = grounding_hints(task, [], rules)
             evidence = build_evidence(engine, task, grounding_hints=hints)
-        draft = _build_draft(task, session, evidence)
-        validation = validate_proposal(draft, task, evidence, rules)
-        findings = validation.get("findings") or []
+        draft = _build_draft(task, session, evidence, config)
+        validation_initial = validate_proposal(draft, task, evidence, rules)
+        findings = validation_initial.get("findings") or []
+        validation = validation_initial
         # grounding correctivo mediante sesión acotada y revalidación
         if findings:
             corr_hints = grounding_hints(task, findings, rules)
@@ -197,14 +202,19 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     corr_result = run_dialogue(request, task, evidence, config=config, client=client, min_pairs=config.get("min_pairs", 1), budget=budget)
                     session = corr_result.get("session", session)
                     llm_calls = corr_result.get("llm_calls", llm_calls)
-                    draft = _build_draft(task, session, evidence)
+                    draft = _build_draft(task, session, evidence, config)
                 except Exception as exc:  # noqa: BLE001
                     diagnostic = {"error_type": type(exc).__name__, "message": str(exc)}
-            validation = validate_proposal(draft, task, evidence, rules)
+            validation_final = validate_proposal(draft, task, evidence, rules)
+            validation = validation_final
+        else:
+            validation_final = validation_initial
     else:
         evidence = build_evidence(engine, {"retrieval_query": request.get("query", "")})
         draft = {"selected": None, "alternatives": []}
         validation = {}
+        validation_initial = {}
+        validation_final = {}
 
     if task is None:
         status = "PARTIAL"
@@ -237,10 +247,13 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             with open(trace_path, "w", encoding="utf-8") as f:
                 f.write(json.dumps({"event_type": "task_spec", "status": "completed"}, ensure_ascii=False) + "\n")
                 f.write(json.dumps({"event_type": "evidence", "documents": len(evidence.get("documents") or [])}, ensure_ascii=False) + "\n")
-                f.write(json.dumps({"event_type": "validation.initial", "status": validation.get("status")}, ensure_ascii=False) + "\n")
+                _vi = validation_initial if "validation_initial" in dir() else validation
+                _vf = validation_final if "validation_final" in dir() else validation
+                f.write(json.dumps({"event_type": "validation.initial", "status": _vi.get("status"), "findings": _vi.get("findings", [])}, ensure_ascii=False) + "\n")
                 for t in turns:
                     f.write(json.dumps({"event_type": "camel.turn", "valid": t["valid"], "role": t["role"], "sequence": t["sequence"], "status": t["status"]}, ensure_ascii=False) + "\n")
-                f.write(json.dumps({"event_type": "validation.final", "status": validation.get("status")}, ensure_ascii=False) + "\n")
+                _vf = validation_final if "validation_final" in dir() else validation
+                f.write(json.dumps({"event_type": "validation.final", "status": _vf.get("status"), "findings": _vf.get("findings", [])}, ensure_ascii=False) + "\n")
                 f.write(json.dumps({"event_type": "run.end", "status": status, "run_id": request.get("request_id")}, ensure_ascii=False) + "\n")
         except OSError:
             trace_path = None
@@ -253,6 +266,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "evidence": evidence,
         "draft": draft,
         "validation": validation,
+        "validation_initial": validation_initial,
+        "validation_final": validation_final,
         "report": None,
         "camel_turn": camel_turn,
         "camel_turns": draft.get("camel_turns", []) if isinstance(draft, dict) else [],

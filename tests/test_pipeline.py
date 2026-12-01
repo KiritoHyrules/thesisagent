@@ -80,6 +80,31 @@ class PipelineTests(unittest.TestCase):
 
     @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
     @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
+    @patch("src.pipeline.validate_proposal")
+    def test_v02_compatibility(self, mock_validate, _spec, _diag):
+        import os, tempfile, json
+        from src.evaluation import compute_correction_metrics
+        mock_validate.side_effect = [
+            {"status": "REVISE", "findings": [{"code": "X", "severity": "CRITICAL", "field": "f"}]},
+            {"status": "PASS", "findings": []},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            result = run_pipeline(
+                {"request_id": "COMP", "query": "q", "career": None, "skills": [], "months": 4, "data_constraints": []},
+                config={"corpus_path": "data/documents.csv", "client": object(), "results_dir": td, "rejected_turns": 1},
+            )
+            events = []
+            with open(result["trace_path"], encoding="utf-8") as f:
+                for line in f:
+                    events.append(json.loads(line))
+            from src.evaluation import compute_protocol_metrics
+            proto = compute_protocol_metrics(events, system="I1")
+            corr = compute_correction_metrics(events, system="I1")
+            self.assertLess(proto.get("protocol_validity", 1), 1)
+            self.assertEqual(corr.get("correction_rate"), 1)
+
+    @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
+    @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
     def test_needs_clarification_status(self, _spec, _diag):
         task = _fake_task()
         task["clarification_questions"] = ["¿Cuál es el dataset?"]
