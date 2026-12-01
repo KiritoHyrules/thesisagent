@@ -22,7 +22,7 @@ def read_count(text):
     return value["count"]
 
 
-def probe(key, model, *, transport=None):
+def probe(key, model, *, transport=None, attempts=None):
     import httpx
     from autogen import AssistantAgent, UserProxyAgent, register_function
     from camel.models import ModelFactory
@@ -30,7 +30,8 @@ def probe(key, model, *, transport=None):
     from camel.types import ModelPlatformType
     from openai import OpenAI
 
-    attempts = []
+    if attempts is None:
+        attempts = []
     phase = "structured"
 
     def before(request):
@@ -39,13 +40,13 @@ def probe(key, model, *, transport=None):
             "https", "generativelanguage.googleapis.com", "/v1beta/openai/chat/completions", "POST"
         ) or len(attempts) >= MAX_CALLS:
             raise RuntimeError("Unexpected destination or request budget exceeded")
-        attempts.append({"phase": phase, "start": time.monotonic()})
+        attempts.append({"phase": phase, "start": time.monotonic(), "http_status": None, "tokens": None})
 
     def after(response):
-        response.read()
         entry = attempts[-1]
-        entry["seconds"] = round(time.monotonic() - entry.pop("start"), 3)
         entry["http_status"] = response.status_code
+        response.read()
+        entry["seconds"] = round(time.monotonic() - entry.pop("start"), 3)
         if response.is_success:
             usage = response.json().get("usage") or {}
             entry["tokens"] = {
@@ -137,14 +138,20 @@ def main(argv=None):
         print("Set LLM_MODEL to a Gemini model ID.")
         return 2
     previous = logging.root.manager.disable
+    attempts = []
     try:
         logging.disable(logging.CRITICAL)
         with open(os.devnull, "w", encoding="utf-8") as discard:
             with redirect_stdout(discard), redirect_stderr(discard):
-                result = probe(key, model)
+                result = probe(key, model, attempts=attempts)
     except Exception as exc:
+        if attempts and "start" in attempts[-1]:
+            attempts[-1]["seconds"] = round(time.monotonic() - attempts[-1].pop("start"), 3)
         status = getattr(exc, "status_code", None)
-        print(json.dumps({"error_type": type(exc).__name__, "http_status": status if type(status) is int else None}))
+        print(json.dumps({
+            "model": model, "requests": len(attempts), "measurements": attempts,
+            "error_type": type(exc).__name__, "http_status": status if type(status) is int else None,
+        }))
         return 1
     finally:
         logging.disable(previous)
