@@ -1,0 +1,53 @@
+{
+  "status": "REAL_DEV_SMOKES_REPORTED_BY_I1_NOT_CONFIRMATORY",
+  "date": "2026-12-01",
+  "operator": "Alex",
+  "case_id": "DEV01",
+  "provider": "Gemini",
+  "runs": [
+    {
+      "commit": "e9dbfac",
+      "status": "PARTIAL",
+      "validation": "REVISE",
+      "elapsed_s": 44.797,
+      "llm_calls": 9,
+      "tokens_reported": 30983,
+      "sessions": 2,
+      "api_errors": 0,
+      "retries": 0,
+      "final_critical": "SEMANTIC_AUDIT_UNAVAILABLE",
+      "source": "https://github.com/KiritoHyrules/thesisagent/pull/31#pullrequestreview-6141473372"
+    },
+    {
+      "commit": "e5f2461",
+      "status": "PARTIAL",
+      "validation": "REVISE",
+      "elapsed_s": 47.656,
+      "llm_calls": 9,
+      "tokens_reported": 30983,
+      "sessions": 2,
+      "api_errors": 0,
+      "diagnostic_reason_reported": "invalid_schema",
+      "source": "Actualización de Alex transmitida por Farid en este chat el 1 de diciembre de 2026"
+    },
+    {
+      "commit": "7cb042d",
+      "status": "PARTIAL",
+      "validation": "REVISE",
+      "elapsed_s": 44.516,
+      "llm_calls": 9,
+      "tokens_reported": 30928,
+      "api_errors": 0,
+      "semantic_audits_valid_reported": 2,
+      "technical_acceptance_reported_by_i1": true,
+      "partial_reason_reported": "Disponibilidad de datos individuales necesarios para la tesis no confirmada; restricción legítima conservada por el validador.",
+      "source": "Actualización posterior de Alex transmitida por Farid en este chat el 1 de diciembre de 2026",
+      "note": "Sesiones y reintentos de esta tercera corrida no se cuantificaron en el mensaje recibido; no se infieren."
+    }
+  ],
+  "provenance_limit": "Métricas reportadas por I1. No se recibieron aquí los trace.jsonl ni outputs originales para auditoría independiente. No se ejecutaron nuevas llamadas al proveedor por I2.",
+  "interpretation": "Tres corridas del mismo caso DEV sobre versiones diferentes; no son comparación A/B ni réplicas del mismo freeze. Alex confirmó aceptación técnica de la tercera corrida, no aprobación de la propuesta. Sin errores API no implica por sí solo esquema válido, PASS o SUCCESS. La tercera reporta ambas auditorías válidas y conserva PARTIAL/REVISE por disponibilidad de datos no confirmada.",
+  "holdout_status": "RECOVERED_AND_HASH_VERIFIED_BY_ALEX_REPORTED; I2_LOCAL_COPY_NOT_YET_LOCATED",
+  "confirmatory_v03": "NOT_EXECUTED_IN_AVAILABLE_EVIDENCE",
+  "exploratory_dev_ab": "PROPOSED_NOT_EXECUTED_IN_AVAILABLE_EVIDENCE"
+}

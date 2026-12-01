@@ -1,14 +1,20 @@
 # Preparación de evaluación humana V03
 
-Estado: listo como procedimiento; sin calificaciones V03 ni acceso al holdout. Alex coordina integración, DEV01, freeze y ejecución. Farid prepara la consolidación académica y evaluación humana. Fecha: 1 diciembre 2026.
+Estado: procedimiento preparado; sin calificaciones V03. Alex coordina integración, freeze y auditoría final E04. Farid asume custodia y ejecución V03 después de verificar la copia local y el freeze; también consolida entregables y prepara la evaluación humana. Alex reportó recuperación y hash correcto del original; I2 todavía no localizó su copia en este equipo. Fecha: 1 diciembre 2026.
 
 ## Antes de evaluar
 
 1. Confirmar SHA integrado, freeze.json y lote en modo live. Dry-run sirve para ensayar el flujo y no produce resultados finales.
-2. Alex debe confirmar una ruta privada accesible del holdout y verificar su hash, sin enviarlo a GitHub ni a este chat. La constancia de César solo documenta almacenamiento privado, no acredita acceso para Alex. No crear un reemplazo bajo el mismo nombre si el original no aparece.
+2. César entregó el original a Alex, quien informó que comprobó el hash. Farid debe verificar nuevamente tamaño/hash de su copia sin leer consultas antes de recibir el freeze. La ruta relativa thesisagent_private/cases_holdout.csv todavía no existía en este equipo al comprobarla. No crear un reemplazo bajo el mismo nombre; la custodia reportada por otro integrante no equivale a recepción local comprobada.
 3. Obtener del lote el paquete neutral blind/blind_pack.md o .json y las plantillas generadas por scripts/run_v03.py. No usar la carpeta private ni blind_key_map.json para calificar. Mantener las consultas y salidas del holdout fuera del repositorio público; difundir solo agregados y ejemplos expresamente autorizados.
 4. Registrar la identidad real de cada evaluador. Las etiquetas I2/I3 de los CSV son canales del runner, no acreditan que César participó. Si Alex ocupa el segundo canal, dejar constancia explícita de esa sustitución y de su participación como desarrollador/operador.
-5. Alex conoce la asignación si ejecuta y prepara el lote. No declarar su evaluación ciega o independiente de implementación. Si solo Farid puede evaluar sin la clave, reportar un evaluador y esa limitación; no fabricar consenso ni duplicar su puntuación.
+5. Si Farid ejecuta y prepara el lote, también tendrá exposición a consultas, trazas o asignación. No declarar su evaluación ciega por usar blind_id. Alex es desarrollador e integrador. Registrar la exposición de ambos; si no existe evaluador sin exposición, declarar evaluación interna no ciega. No fabricar consenso ni duplicar una puntuación para aparentar dos evaluadores.
+
+## Decidir alcance antes de ejecutar
+
+Confirmar por escrito con Alex el tiempo restante, saldo de cuota y plan ratificado del freeze. El plan completo previsto contiene ocho casos pareados; si se repiten dos casos hasta tres ejecuciones totales, son doce ejecuciones por brazo y veinticuatro en conjunto. Con tope de 18 llamadas por ejecución del brazo B, ese brazo puede consumir hasta 216 solicitudes; el total debe sumar el presupuesto real del baseline y los reintentos. La cadencia compartida y los 180 s por ejecución hacen necesario presupuestar el lote, no solo una consulta DEV01. No modificar repeticiones ni parámetros después del freeze para ajustarlos a posteriori.
+
+Si el tiempo no permite el plan completo, aplicar únicamente la contingencia de A03/plan operativo confirmada y dejar su alcance en el freeze antes de ejecutar. El §7 del plan permite omitir repeticiones declarando variabilidad no estimada; por escasez de cuota prevé un mínimo de 5–6 pares, declarado exploratorio. Confirmar con Alex cuál queda congelado, sin seleccionar casos por sus resultados. Una corrida con los cuatro casos DEV conocidos es exploratoria, en otra carpeta y sección, y no sustituye V03. No renombrar DEV como holdout ni mezclar sus puntuaciones con el confirmatorio.
 
 ## Calificación individual
 
@@ -41,4 +47,4 @@ Alex conserva la clave de brazos y consolida mediante el subcomando score del ru
 
 ## Constancia de holdout disponible
 
-Issue #9, comentario 7315591371 de César: custodia 2026-12-01T09:30:59-05:00; 8 casos (3 normal, 2 ambiguous, 2 restricted, 1 out_of_scope); SHA-256 1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec. Acceso actual de Alex: NO CONFIRMADO. No se abrió el contenido durante esta preparación.
+Issue #9, comentario 7315591371 de César: custodia 2026-12-01T09:30:59-05:00; 8 casos (3 normal, 2 ambiguous, 2 restricted, 1 out_of_scope); SHA-256 1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec. Alex informó posteriormente recuperación y hash correcto; Farid aún debe confirmar recepción local. César reporta tamaño de 8 075 bytes. No se abrió el contenido durante esta preparación ni se lanzó el experimento.
