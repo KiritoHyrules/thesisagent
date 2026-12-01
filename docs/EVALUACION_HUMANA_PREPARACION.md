@@ -1,11 +1,11 @@
 # Preparación de evaluación humana V03
 
-Estado: procedimiento preparado; sin calificaciones V03. Alex coordina integración, freeze y auditoría final E04. Farid asume custodia y ejecución V03 después de verificar la copia local y el freeze; también consolida entregables y prepara la evaluación humana. Alex reportó recuperación y hash correcto del original; I2 todavía no localizó su copia en este equipo. Fecha: 1 diciembre 2026.
+Estado: procedimiento preparado; sin calificaciones V03. Alex coordina integración, freeze y auditoría final E04. Farid ya tiene la custodia local verificada y ejecutará V03 después del freeze y de acordar el alcance; también consolida entregables y prepara la evaluación humana. I2 comprobó el original en hod/cases_holdout.csv: 8 075 bytes y SHA-256 coincidente con el de César, sin abrir consultas. Fecha: 1 diciembre 2026.
 
 ## Antes de evaluar
 
 1. Confirmar SHA integrado, freeze.json y lote en modo live. Dry-run sirve para ensayar el flujo y no produce resultados finales.
-2. César entregó el original a Alex, quien informó que comprobó el hash. Farid debe verificar nuevamente tamaño/hash de su copia sin leer consultas antes de recibir el freeze. La ruta relativa thesisagent_private/cases_holdout.csv todavía no existía en este equipo al comprobarla. No crear un reemplazo bajo el mismo nombre; la custodia reportada por otro integrante no equivale a recepción local comprobada.
+2. César entregó el original a Alex y Farid recibió la copia en hod/cases_holdout.csv. I2 comprobó localmente tamaño (8 075 bytes) y SHA-256 exacto, sin abrir consultas. La ruta anterior thesisagent_private/cases_holdout.csv no es la ruta local vigente. Usar la ruta de hod al preparar los comandos; volver a comprobar el hash inmediatamente antes de ejecutar, tras confirmar el freeze. No editar el archivo ni crear sustitutos.
 3. Obtener del lote el paquete neutral blind/blind_pack.md o .json y las plantillas generadas por scripts/run_v03.py. No usar la carpeta private ni blind_key_map.json para calificar. Mantener las consultas y salidas del holdout fuera del repositorio público; difundir solo agregados y ejemplos expresamente autorizados.
 4. Registrar la identidad real de cada evaluador. Las etiquetas I2/I3 de los CSV son canales del runner, no acreditan que César participó. Si Alex ocupa el segundo canal, dejar constancia explícita de esa sustitución y de su participación como desarrollador/operador.
 5. Si Farid ejecuta y prepara el lote, también tendrá exposición a consultas, trazas o asignación. No declarar su evaluación ciega por usar blind_id. Alex es desarrollador e integrador. Registrar la exposición de ambos; si no existe evaluador sin exposición, declarar evaluación interna no ciega. No fabricar consenso ni duplicar una puntuación para aparentar dos evaluadores.
@@ -47,4 +47,4 @@ Alex conserva la clave de brazos y consolida mediante el subcomando score del ru
 
 ## Constancia de holdout disponible
 
-Issue #9, comentario 7315591371 de César: custodia 2026-12-01T09:30:59-05:00; 8 casos (3 normal, 2 ambiguous, 2 restricted, 1 out_of_scope); SHA-256 1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec. Alex informó posteriormente recuperación y hash correcto; Farid aún debe confirmar recepción local. César reporta tamaño de 8 075 bytes. No se abrió el contenido durante esta preparación ni se lanzó el experimento.
+Issue #9, comentario 7315591371 de César: custodia 2026-12-01T09:30:59-05:00; 8 casos (3 normal, 2 ambiguous, 2 restricted, 1 out_of_scope); SHA-256 1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec. Farid confirmó recepción local en hod/cases_holdout.csv, tamaño de 8 075 bytes y hash exacto. Constancia reproducible en results/i2/holdout_custody_verified.json. No se abrió el contenido durante esta preparación ni se lanzó el experimento.

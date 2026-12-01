@@ -13,3 +13,5 @@ El contenido I1/I3 se consolidó a partir del código y las evidencias revisadas
 Fuentes: PR28 e9dbfac (119/119 pruebas offline); PR30 83e53d3 (11/11 runner, 35/35 evaluación); PR29 y revisión de César 6139082852; data/source_manifest.json; results/i2/corpus_stats.json; evaluation/rubric.csv. Las cifras I2/I3 de relevancia utilizan distinta evidencia y no constituyen consenso.
 
 Antes de finalizar: incorporar SHA y freeze, resultados V03 y evaluación humana; sustituir conclusiones provisionales por conclusiones respaldadas; comprobar duración docente y ensayar demo/contingencia etiquetada. DEV01 ya fue ejecutado: falta el experimento, no la ejecución del smoke.
+
+Custodia actualizada: holdout original recibido en `hod/cases_holdout.csv`, 8 075 bytes y SHA-256 exacto verificados localmente. V03 no ejecutado; pendientes freeze y alcance. La alternativa DEV solo aplica como contingencia exploratoria por tiempo/cuota.
