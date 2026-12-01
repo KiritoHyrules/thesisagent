@@ -1,5 +1,6 @@
 """Offline transport contract for the real AutoGen/CAMEL adapter."""
 
+import csv
 import importlib.util
 import io
 import json
@@ -42,20 +43,14 @@ class FrameworkTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, exit_code)
             self.assertIn("session", json.loads(output.getvalue()), output.getvalue())
             self.assertEqual(run.call_args.kwargs["min_pairs"], 2)
+            self.assertEqual(run.call_args.args[0]["request_id"], "M01_SYNTHETIC_TWO_PAIRS")
             self.assertEqual(json.loads(output.getvalue())["session"]["pairs"], pairs)
 
-    def test_two_pairs_with_one_shared_clock_and_provider_budget(self):
+    def run_mock(self, request, replies):
         import httpx
         from openai import OpenAI
 
-        replies = iter((
-            '{"research_interest":"traffic","scope":"public records","unknowns":[],"clarification_questions":[]}',
-            "Instruction: Check the records.\nInput: Use E1.",
-            "Solution: E1 is present.\nNext request.",
-            "Instruction: Check the constraint.\nInput: Use E1.",
-            "Solution: E1 does not establish access.\nNext request.",
-            "<CAMEL_TASK_DONE>",
-        ))
+        replies = iter(replies)
         now = [0.]
         calls = []
 
@@ -70,7 +65,6 @@ class FrameworkTests(unittest.TestCase):
             })
 
         base = "https://generativelanguage.googleapis.com/v1beta/openai/"
-        request = {"request_id": "Q1", "query": "Traffic analysis", "months": 4}
         config = {"model": "gemini-3.1-flash-lite", "max_pairs": 2, "max_calls": 6,
                   "max_seconds": 60, "project_rate_limit_candidate": {"min_request_spacing_seconds": 5}}
         with httpx.Client(transport=httpx.MockTransport(request_handler)) as http:
@@ -80,10 +74,26 @@ class FrameworkTests(unittest.TestCase):
                 result = run_m01(
                     request, {"documents": [{"document_id": "E1"}]}, config=config, client=client, min_pairs=2,
                 )
+        return result, calls
+
+    def test_two_pairs_with_one_shared_clock_and_provider_budget(self):
+        fixture = Path(__file__).resolve().parent / "fixtures/m01_request.json"
+        request = json.loads(fixture.read_text(encoding="utf-8"))
+        result, calls = self.run_mock(request, (
+            '{"research_interest":"traffic","scope":"public records",'
+            '"unknowns":["Optional: presentation format"],"clarification_questions":[]}',
+            "Instruction: Check the records.\nInput: Use E1.",
+            "Solution: E1 is present.\nNext request.",
+            "Instruction: Check the constraint.\nInput: Use E1.",
+            "Solution: E1 does not establish access.\nNext request.",
+            "<CAMEL_TASK_DONE>",
+        ))
         self.assertEqual(result["session"].reason, CloseReason.LOCAL_CLOSE)
         self.assertEqual((result["session"].pairs, result["llm_calls"]), (2, 6))
         self.assertEqual(result["task"]["retrieval_query"], request["query"])
         self.assertEqual(result["task"]["constraints"]["months"], 4)
+        self.assertEqual(result["task"]["unknowns"], ["Optional: presentation format"])
+        self.assertIn("Only ask blocking clarification questions", calls[0][1]["messages"][0]["content"])
         self.assertEqual([started for started, _ in calls], [0, 5, 10, 15, 20, 25])
         self.assertTrue(all(payload["temperature"] == 0 for _, payload in calls))
         self.assertEqual([json.loads(payload["messages"][1]["content"])["may_close"]
@@ -91,3 +101,18 @@ class FrameworkTests(unittest.TestCase):
         self.assertIn("E1 is present.", json.dumps(calls[3][1]["messages"]))
         self.assertEqual([m.role for m in result["session"].history],
                          ["coordinator", "analyst", "coordinator", "analyst", "coordinator"])
+
+    def test_dev02_stops_before_dialogue_for_essential_gaps(self):
+        cases = Path(__file__).resolve().parents[1] / "evaluation/cases_dev.csv"
+        with cases.open(encoding="utf-8", newline="") as stream:
+            query = next(row["query"] for row in csv.DictReader(stream) if row["case_id"] == "DEV02")
+        result, calls = self.run_mock({"request_id": "DEV02", "query": query}, (json.dumps({
+            "research_interest": "artificial intelligence",
+            "scope": "not yet specified",
+            "unknowns": ["problem", "data", "skills", "timeline"],
+            "clarification_questions": ["What problem do you want to solve?"],
+        }),))
+        self.assertIsNone(result["session"])
+        self.assertEqual((result["llm_calls"], len(calls)), (1, 1))
+        self.assertEqual(result["task"]["unknowns"], ["problem", "data", "skills", "timeline"])
+        self.assertEqual(result["task"]["clarification_questions"], ["What problem do you want to solve?"])

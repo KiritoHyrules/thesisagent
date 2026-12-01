@@ -13,8 +13,12 @@ Role = Literal["coordinator", "analyst"]
 
 TASK_SPECIFIER_PROMPT = (
     "Turn the student's request into a narrower thesis research task. Separate known constraints "
-    "from unknowns. Ask for essential missing information instead of guessing. Return only the "
-    "TaskSpec shape supplied by the caller. Do not propose answers or invent sources."
+    "from unknowns. Only ask blocking clarification questions when no useful bounded or "
+    "conditional analysis can proceed without the missing information. List optional refinements "
+    "as unknowns without asking about them; use an empty clarification_questions list when the "
+    "declared task is actionable. For a vague topic with no concrete problem or usable scope, "
+    "ask what is essential instead of guessing. Return only the TaskSpec shape supplied by the "
+    "caller. Do not propose answers or invent sources."
 )
 COORDINATOR_PROMPT = (
     "You are the coordinator. Give the data analyst one bounded instruction, never a solution. "
