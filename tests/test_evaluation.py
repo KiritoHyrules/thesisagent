@@ -8,7 +8,9 @@ from __future__ import annotations
 import csv
 import json
 import math
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from typing import Any
@@ -150,6 +152,14 @@ def _valid_proposal_payload(
 
 class Http429Error(RuntimeError):
     status_code = 429
+
+
+class Http503Error(RuntimeError):
+    status_code = 503
+
+
+class APITimeoutError(Exception):
+    """Non-TimeoutError stand-in matching openai.APITimeoutError hierarchy."""
 
 
 class CasesAndEffectiveQueryTests(unittest.TestCase):
@@ -494,17 +504,49 @@ class ControlAndFaultInjectionTests(unittest.TestCase):
     def test_inj02_camel_parser_detects_malformed_and_inverted_turns(self) -> None:
         self.assertTrue(ev.parse_camel_turn("Coordinator", "Instruction: Busca datos.\nInput: corpus")["valid"])
         self.assertTrue(ev.parse_camel_turn("Coordinator", ev.CAMEL_TASK_DONE)["is_done"])
+        self.assertTrue(ev.parse_camel_turn("coordinator", f"  {ev.CAMEL_TASK_DONE}\n")["is_done"])
         self.assertFalse(ev.parse_camel_turn("Coordinator", "Solution: aquí está la tesis. Next request.")["valid"])
         self.assertEqual(
             ev.parse_camel_turn("Coordinator", "Solo texto libre")["code"],
             "ROLE_FORMAT",
         )
-        self.assertTrue(
-            ev.parse_camel_turn("Data Analyst", "Solution: Propuesta preliminar.\nNext request.")["valid"]
-        )
+        # Strict M01 grammar checks for Coordinator
+        for bad_coord in (
+            "Instruction: Busca datos.\nInput:   ",
+            "Input: corpus\nInstruction: Busca datos.",
+            "Intro\nInstruction: Busca datos.\nInput: corpus",
+            "Instruction: paso 1\nInput: datos\nInstruction: paso 2",
+            f"{ev.CAMEL_TASK_DONE}\nextra",
+            f"Instruction: cerrar\nInput: ok {ev.CAMEL_TASK_DONE}",
+        ):
+            with self.subTest(bad_coord=bad_coord):
+                res = ev.parse_camel_turn("coordinator", bad_coord)
+                self.assertFalse(res["valid"])
+                self.assertEqual(res["code"], "ROLE_FORMAT")
+
+        # Analyst accepts M01 canonical role name ("analyst") as well as "Data Analyst"
+        for analyst_role in ("analyst", "Data Analyst", "data_analyst", "ai_assistant"):
+            with self.subTest(analyst_role=analyst_role):
+                parsed = ev.parse_camel_turn(analyst_role, "Solution: Propuesta preliminar.\nNext request.")
+                self.assertTrue(parsed["valid"])
+                self.assertEqual(parsed["solution"], "Propuesta preliminar.")
+
         self.assertFalse(
             ev.parse_camel_turn("Data Analyst", "Instruction: haz esto\nInput: nada")["valid"]
         )
+        # Strict M01 grammar checks for Analyst
+        for bad_analyst in (
+            "Solution: Sin salto de línea. Next request.",
+            "Solution: Sin punto final.\nNext request",
+            "Solution: Texto extra tras cierre.\nNext request.\nExtra",
+            "Solution:   \nNext request.",
+            "Solution: uno\nSolution: dos\nNext request.",
+            ev.CAMEL_TASK_DONE,
+        ):
+            with self.subTest(bad_analyst=bad_analyst):
+                res = ev.parse_camel_turn("analyst", bad_analyst)
+                self.assertFalse(res["valid"])
+                self.assertEqual(res["code"], "ROLE_FORMAT")
 
     def test_inj03_normalized_exact_repetition_detection(self) -> None:
         self.assertTrue(
@@ -542,15 +584,179 @@ class ControlAndFaultInjectionTests(unittest.TestCase):
 
     def test_inj04b_timeout_closes_explicitly_with_telemetry(self) -> None:
         engine = StubDataEngine()
+        clock = FakeClock()
+        starts: list[float] = []
+        timeouts: list[float] = []
 
         def timeout_llm(*a: Any, **kw: Any) -> dict[str, Any]:
-            raise TimeoutError("request timed out after 30s")
+            starts.append(clock())
+            timeouts.append(kw["timeout"])
+            raise TimeoutError("request timed out after 25s")
 
-        res = ev.run_baseline(self.dev01_req, config=self._cfg(engine, timeout_llm, baseline_passes=1))
+        cfg = self._cfg(engine, timeout_llm, baseline_passes=1)
+        cfg["clock"] = clock
+        cfg["sleep_fn"] = clock.sleep
+        res = ev.run_baseline(self.dev01_req, config=cfg)
         self.assertEqual(res["status"], "FAILED")
         self.assertEqual(res["metrics"]["close_reason"], "timeout")
-        self.assertEqual(res["metrics"]["api_errors"], 1)
+        self.assertEqual(res["metrics"]["llm_calls"], 3)
+        self.assertEqual(res["metrics"]["retries"], 2)
+        self.assertEqual(res["metrics"]["api_errors"], 3)
+        self.assertEqual(starts, [0.0, 5.0, 15.0])
+        self.assertEqual(timeouts, [25.0, 25.0, 25.0])
         self.assertTrue(Path(res["trace_path"]).is_file())
+
+    def test_m01_parity_503_and_api_timeout_shared_backoff_and_budget_caps(self) -> None:
+        engine = StubDataEngine()
+
+        # 1. APITimeoutError (25s) + HTTP 503 (1s) share (5, 10)s backoff and recover on attempt 3
+        clock = FakeClock()
+        starts: list[float] = []
+        timeouts: list[float] = []
+        attempt_idx = 0
+
+        def flaky_timeout_then_503(*a: Any, **kw: Any) -> dict[str, Any]:
+            nonlocal attempt_idx
+            attempt_idx += 1
+            starts.append(clock())
+            timeouts.append(kw["timeout"])
+            if attempt_idx == 1:
+                clock.advance(25.0)
+                raise APITimeoutError("sdk timeout")
+            if attempt_idx == 2:
+                clock.advance(1.0)
+                raise Http503Error("503 Service Unavailable")
+            return {"content": json.dumps(_valid_proposal_payload(end_week=12))}
+
+        cfg = self._cfg(engine, flaky_timeout_then_503, baseline_passes=1, max_seconds=180.0)
+        cfg["clock"] = clock
+        cfg["sleep_fn"] = clock.sleep
+        res_ok = ev.run_baseline(self.dev01_req, config=cfg)
+        self.assertEqual(res_ok["status"], "SUCCESS")
+        self.assertEqual(starts, [0.0, 30.0, 41.0])
+        self.assertEqual(timeouts, [25.0, 25.0, 25.0])
+        self.assertEqual(res_ok["metrics"]["llm_calls"], 3)
+        self.assertEqual(res_ok["metrics"]["retries"], 2)
+        self.assertEqual(res_ok["metrics"]["api_errors"], 2)
+
+        # 2. Persistent 503 exhausts bounded retries -> FAILED (service_unavailable)
+        clock_503 = FakeClock()
+        cfg_503 = self._cfg(engine, lambda *a, **kw: (_ for _ in ()).throw(Http503Error("503")), baseline_passes=1)
+        cfg_503["clock"] = clock_503
+        cfg_503["sleep_fn"] = clock_503.sleep
+        res_503 = ev.run_baseline(self.dev01_req, config=cfg_503)
+        self.assertEqual(res_503["status"], "FAILED")
+        self.assertEqual(res_503["metrics"]["close_reason"], "service_unavailable")
+        self.assertEqual(res_503["metrics"]["llm_calls"], 3)
+        self.assertEqual(res_503["metrics"]["retries"], 2)
+        self.assertEqual(res_503["metrics"]["api_errors"], 3)
+
+        # 3. Persistent APITimeoutError exhausts bounded retries -> FAILED (timeout)
+        clock_to = FakeClock()
+        cfg_to = self._cfg(
+            engine,
+            lambda *a, **kw: (_ for _ in ()).throw(APITimeoutError("sdk timeout")),
+            baseline_passes=1,
+        )
+        cfg_to["clock"] = clock_to
+        cfg_to["sleep_fn"] = clock_to.sleep
+        res_to = ev.run_baseline(self.dev01_req, config=cfg_to)
+        self.assertEqual(res_to["status"], "FAILED")
+        self.assertEqual(res_to["metrics"]["close_reason"], "timeout")
+        self.assertEqual(res_to["metrics"]["llm_calls"], 3)
+        self.assertEqual(res_to["metrics"]["retries"], 2)
+
+        # 4. Wall-clock cutoff: max_seconds=9 after 4s APITimeoutError cannot fit 5s backoff -> budget_seconds_exhausted
+        clock_cap = FakeClock()
+        cap_timeouts: list[float] = []
+
+        def slow_timeout(*a: Any, **kw: Any) -> dict[str, Any]:
+            cap_timeouts.append(kw["timeout"])
+            clock_cap.advance(4.0)
+            raise APITimeoutError("sdk timeout")
+
+        cfg_cap = self._cfg(engine, slow_timeout, baseline_passes=1, max_seconds=9.0)
+        cfg_cap["clock"] = clock_cap
+        cfg_cap["sleep_fn"] = clock_cap.sleep
+        res_cap = ev.run_baseline(self.dev01_req, config=cfg_cap)
+        self.assertEqual(res_cap["status"], "FAILED")
+        self.assertEqual(res_cap["metrics"]["close_reason"], "budget_seconds_exhausted")
+        self.assertEqual(res_cap["metrics"]["llm_calls"], 1)
+        self.assertEqual(res_cap["metrics"]["retries"], 0)
+        self.assertEqual(cap_timeouts, [9.0])
+
+        # 5. Call cap cutoff: max_calls=2 stops before 2nd retry on 503 -> budget_calls_exhausted
+        clock_calls = FakeClock()
+        cfg_calls = self._cfg(
+            engine,
+            lambda *a, **kw: (_ for _ in ()).throw(Http503Error("503")),
+            baseline_passes=1,
+            max_calls=2,
+        )
+        cfg_calls["clock"] = clock_calls
+        cfg_calls["sleep_fn"] = clock_calls.sleep
+        res_calls = ev.run_baseline(self.dev01_req, config=cfg_calls)
+        self.assertEqual(res_calls["status"], "FAILED")
+        self.assertEqual(res_calls["metrics"]["close_reason"], "budget_calls_exhausted")
+        self.assertEqual(res_calls["metrics"]["llm_calls"], 2)
+        self.assertEqual(res_calls["metrics"]["retries"], 1)
+
+    def test_default_gemini_llm_caller_closes_httpx_client_and_sets_25s_timeout(self) -> None:
+        recorded: dict[str, Any] = {}
+
+        class FakeHttpxClient:
+            def __init__(self, **kwargs: Any) -> None:
+                recorded["httpx_kwargs"] = kwargs
+                self.entered = False
+                self.exited = False
+
+            def __enter__(self) -> FakeHttpxClient:
+                self.entered = True
+                recorded["http_client"] = self
+                return self
+
+            def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+                self.exited = True
+                return False
+
+        class FakeCompletions:
+            def create(self, **kwargs: Any) -> Any:
+                recorded["create_kwargs"] = kwargs
+                return types.SimpleNamespace(
+                    choices=[types.SimpleNamespace(message=types.SimpleNamespace(content='{"ok": true}'))],
+                    usage=types.SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15),
+                )
+
+        class FakeOpenAI:
+            def __init__(self, **kwargs: Any) -> None:
+                recorded["openai_kwargs"] = kwargs
+                self.chat = types.SimpleNamespace(completions=FakeCompletions())
+
+        fake_httpx = types.ModuleType("httpx")
+        fake_httpx.Client = FakeHttpxClient  # type: ignore[attr-defined]
+        fake_openai = types.ModuleType("openai")
+        fake_openai.OpenAI = FakeOpenAI  # type: ignore[attr-defined]
+
+        with (
+            patch.dict("os.environ", {"LLM_API_KEY": "synthetic-key"}, clear=False),
+            patch.dict(sys.modules, {"httpx": fake_httpx, "openai": fake_openai}),
+        ):
+            out = ev._default_gemini_llm_caller(
+                [{"role": "user", "content": "ping"}],
+                model=ev.DEFAULT_MODEL,
+                temperature=0.0,
+                timeout=25.0,
+                cfg={},
+            )
+
+        self.assertEqual(out["content"], '{"ok": true}')
+        self.assertEqual(out["usage"], {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15})
+        self.assertEqual(recorded["httpx_kwargs"], {"trust_env": False, "follow_redirects": False})
+        self.assertTrue(recorded["http_client"].entered)
+        self.assertTrue(recorded["http_client"].exited)
+        self.assertIs(recorded["openai_kwargs"]["http_client"], recorded["http_client"])
+        self.assertEqual(recorded["openai_kwargs"]["max_retries"], 0)
+        self.assertEqual(recorded["openai_kwargs"]["timeout"], 25.0)
 
     def test_inj05b_tool_exception_and_http_429_bounded_retry(self) -> None:
         # Tool exception -> explicit FAILED
@@ -795,6 +1001,32 @@ class TraceMetricsScoresAndABProtocolTests(unittest.TestCase):
         corr_zero = ev.compute_correction_metrics(zero_init_trace, system="B")
         self.assertIsNone(corr_zero["correction_rate"])
         self.assertEqual(corr_zero["new_findings_after_revision"], 1)
+
+    def test_compute_protocol_metrics_accepts_admitted_and_local_close_without_valid_flag(self) -> None:
+        trace = [
+            {"event_type": "camel.turn", "status": "ADMITTED"},
+            {"event_type": "camel.turn", "status": "LOCAL_CLOSE"},
+            {"event_type": "camel.turn", "status": "INVALID_FORMAT"},
+            {"event_type": "camel.turn", "status": "REPEATED_MESSAGE"},
+        ]
+        proto = ev.compute_protocol_metrics(trace, system="B")
+        self.assertAlmostEqual(proto["protocol_validity"], 0.5, places=5)
+        self.assertEqual(proto["semantic_role_flips"], 0)
+
+    def test_load_project_config_applies_temperature_candidate_unless_overridden(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "project.json"
+            cfg_file.write_text(
+                json.dumps({"temperature_candidate": 0.25, "baseline_passes_candidate": 1}),
+                encoding="utf-8",
+            )
+            with patch.object(ev, "DEFAULT_CONFIG_PATH", cfg_file):
+                loaded_default = ev.load_project_config()
+                loaded_override = ev.load_project_config({"temperature": 0.6})
+            self.assertEqual(loaded_default["temperature"], 0.25)
+            self.assertEqual(loaded_default["request_timeout_seconds"], 25.0)
+            self.assertEqual(loaded_default["transient_backoff_seconds"], (5.0, 10.0))
+            self.assertEqual(loaded_override["temperature"], 0.6)
 
     def test_scores_csv_schema_matches_repo_and_forbids_nan(self) -> None:
         with SCORES_HEADER_PATH.open(encoding="utf-8-sig", newline="") as f:

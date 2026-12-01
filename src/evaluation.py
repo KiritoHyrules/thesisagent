@@ -109,6 +109,10 @@ VALID_RUN_STATUSES = frozenset({"SUCCESS", "PARTIAL", "FAILED", "NEEDS_CLARIFICA
 VALID_VALIDATION_STATUSES = frozenset({"PASS", "REVISE", "INSUFFICIENT"})
 
 CAMEL_TASK_DONE = "<CAMEL_TASK_DONE>"
+_CAMEL_MARKER_RE = re.compile(
+    r"^[ \t]*(Instruction:|Input:|Solution:|Next request\.|<CAMEL_TASK_DONE>)",
+    re.M,
+)
 
 _DEFAULT_LIMITS = {
     "model": DEFAULT_MODEL,
@@ -122,8 +126,9 @@ _DEFAULT_LIMITS = {
     "max_requests_per_minute": 12,
     "min_request_spacing_seconds": 5.0,
     "max_transient_retries": 2,
+    "transient_backoff_seconds": (5.0, 10.0),
     "max_format_retries": 1,
-    "request_timeout_seconds": 30.0,
+    "request_timeout_seconds": 25.0,
 }
 
 _PLACEHOLDER_TOKENS = frozenset(
@@ -318,7 +323,7 @@ def load_project_config(config_override: dict[str, Any] | None = None) -> dict[s
             base["max_requests_per_minute"] = rate_cfg["max_requests_per_minute"]
         if "min_request_spacing_seconds" in rate_cfg:
             base["min_request_spacing_seconds"] = rate_cfg["min_request_spacing_seconds"]
-    if "temperature_candidate" in base and "temperature" not in base:
+    if "temperature_candidate" in base and "temperature" not in (config_override or {}):
         base["temperature"] = base["temperature_candidate"]
     if "baseline_passes_candidate" in base and "baseline_passes" not in (config_override or {}):
         base["baseline_passes"] = base["baseline_passes_candidate"]
@@ -591,12 +596,21 @@ class BudgetTracker:
     tokens_any_reported: bool = False
     call_timestamps: list[float] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
+    min_next_call_time: float = field(init=False, default=0.0)
 
     def __post_init__(self) -> None:
         self.start_time = float(self.clock())
+        self.min_next_call_time = self.start_time
         if self.max_rpm > 0:
             rpm_spacing = 60.0 / float(self.max_rpm)
             self.min_spacing_s = max(float(self.min_spacing_s), rpm_spacing)
+
+    def schedule_backoff(self, delay_seconds: float) -> float:
+        """Schedule a bounded backoff delay without exceeding the global wall-clock budget."""
+        now = float(self.clock())
+        target = max(self.min_next_call_time, now + max(0.0, float(delay_seconds)))
+        self.min_next_call_time = target
+        return max(0.0, target - now)
 
     @property
     def elapsed_s(self) -> float:
@@ -620,6 +634,8 @@ class BudgetTracker:
 
         wait_needed = 0.0
         now = float(self.clock())
+        if self.min_next_call_time > now:
+            wait_needed = max(wait_needed, self.min_next_call_time - now)
         if self.call_timestamps:
             since_last = now - self.call_timestamps[-1]
             if since_last < self.min_spacing_s:
@@ -1170,9 +1186,16 @@ def post_hoc_validate(
 
 
 def parse_camel_turn(role: str, text: str) -> dict[str, Any]:
-    """Validate syntactic CAMEL turn format for Coordinator / Data Analyst (INJ02)."""
+    """Validate syntactic CAMEL turn format for Coordinator / Data Analyst (INJ02).
+
+    Aligned with M01's `_valid_message` grammar in `src/agents.py`:
+    - Coordinator: exact `<CAMEL_TASK_DONE>`, or starts with `Instruction:` followed by
+      non-empty `Input:` with no extra/duplicate markers.
+    - Analyst (`analyst` / `data analyst` / `ai assistant`): starts with non-empty `Solution:`
+      and ends with `Next request.` on its own line with no extra/duplicate markers.
+    """
     role_norm = _normalize_text(role)
-    stripped = (text or "").strip()
+    stripped = text.strip() if isinstance(text, str) else ""
     if not stripped:
         return {"valid": False, "code": "ROLE_FORMAT", "reason": "Empty CAMEL turn"}
 
@@ -1185,32 +1208,60 @@ def parse_camel_turn(role: str, text: str) -> dict[str, Any]:
                 "code": "ROLE_FORMAT",
                 "reason": "Coordinator emitted Solution: header (role inversion)",
             }
-        has_instruction = bool(re.search(r"(?im)^\s*instruction\s*:\s*\S+", stripped))
-        has_input = bool(re.search(r"(?im)^\s*input\s*:", stripped))
-        if not has_instruction or not has_input:
+        markers = list(_CAMEL_MARKER_RE.finditer(stripped))
+        if tuple(m.group(1) for m in markers) != ("Instruction:", "Input:") or markers[0].start() != 0:
             return {
                 "valid": False,
                 "code": "ROLE_FORMAT",
-                "reason": "Coordinator turn must contain Instruction: and Input: or exact <CAMEL_TASK_DONE>",
+                "reason": (
+                    "Coordinator turn must start with Instruction: followed by Input: "
+                    "(no duplicate/extra markers) or be exact <CAMEL_TASK_DONE>"
+                ),
             }
-        return {"valid": True, "is_done": False}
+        first, last = markers
+        instruction_body = stripped[first.end() : last.start()].strip()
+        input_body = stripped[last.end() :].strip()
+        if not instruction_body or not input_body or CAMEL_TASK_DONE in stripped:
+            return {
+                "valid": False,
+                "code": "ROLE_FORMAT",
+                "reason": "Coordinator turn requires non-empty Instruction: and Input: without <CAMEL_TASK_DONE>",
+            }
+        return {"valid": True, "is_done": False, "instruction": instruction_body, "input": input_body}
 
-    if role_norm in {"data analyst", "data_analyst", "ai assistant", "ai_assistant"}:
+    if role_norm in {"analyst", "data analyst", "data_analyst", "ai assistant", "ai_assistant"}:
         if re.search(r"(?im)^\s*instruction\s*:", stripped):
             return {
                 "valid": False,
                 "code": "ROLE_FORMAT",
                 "reason": "Data Analyst emitted Instruction: header (role inversion)",
             }
-        has_solution = bool(re.search(r"(?im)^\s*solution\s*:\s*\S+", stripped))
-        has_next = bool(re.search(r"(?im)next\s+request\.?\s*$", stripped))
-        if not has_solution or not has_next:
+        if stripped == CAMEL_TASK_DONE or CAMEL_TASK_DONE in stripped:
             return {
                 "valid": False,
                 "code": "ROLE_FORMAT",
-                "reason": "Data Analyst turn must contain Solution: and end with Next request.",
+                "reason": "Data Analyst cannot emit <CAMEL_TASK_DONE>",
             }
-        return {"valid": True, "is_done": False}
+        markers = list(_CAMEL_MARKER_RE.finditer(stripped))
+        if tuple(m.group(1) for m in markers) != ("Solution:", "Next request.") or markers[0].start() != 0:
+            return {
+                "valid": False,
+                "code": "ROLE_FORMAT",
+                "reason": (
+                    "Data Analyst turn must start with Solution: and end with Next request. "
+                    "on its own line (no extra/duplicate markers)"
+                ),
+            }
+        first, last = markers
+        solution_body = stripped[first.end() : last.start()].strip()
+        on_own_line_at_end = stripped[last.start() - 1 : last.start()] == "\n" and last.end() == len(stripped)
+        if not solution_body or not on_own_line_at_end:
+            return {
+                "valid": False,
+                "code": "ROLE_FORMAT",
+                "reason": "Data Analyst turn must contain non-empty Solution: and end with Next request. on its own line",
+            }
+        return {"valid": True, "is_done": False, "solution": solution_body}
 
     raise ValueError(f"Unsupported CAMEL role: {role!r}")
 
@@ -1311,6 +1362,25 @@ def _build_baseline_prompt(
     ]
 
 
+def _is_timeout_exception(exc: BaseException) -> bool:
+    """Detect Python TimeoutError as well as OpenAI/httpx timeout exceptions (e.g. APITimeoutError)."""
+    if isinstance(exc, TimeoutError):
+        return True
+    cls_names = {cls.__name__ for cls in type(exc).__mro__}
+    return bool(cls_names & {"APITimeoutError", "ReadTimeout", "ConnectTimeout", "TimeoutException"})
+
+
+def _extract_http_status(exc: BaseException) -> int | None:
+    status = getattr(exc, "status_code", None)
+    if type(status) is int:
+        return status
+    resp = getattr(exc, "response", None)
+    resp_status = getattr(resp, "status_code", None)
+    if type(resp_status) is int:
+        return resp_status
+    return None
+
+
 def _default_gemini_llm_caller(
     messages: list[dict[str, str]],
     *,
@@ -1324,15 +1394,23 @@ def _default_gemini_llm_caller(
     if not api_key:
         raise RuntimeError("LLM_API_KEY is not configured in local environment")
     base_url = os.environ.get("LLM_BASE_URL", cfg.get("base_url") or DEFAULT_BASE_URL).strip()
+    import httpx
     from openai import OpenAI
 
-    client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0, timeout=timeout)
-    response = client.chat.completions.create(
-        model=model,
-        temperature=temperature,
-        max_tokens=int(cfg.get("max_tokens", 2048)),
-        messages=messages,
-    )
+    with httpx.Client(trust_env=False, follow_redirects=False) as http_client:
+        client = OpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            http_client=http_client,
+            max_retries=0,
+            timeout=timeout,
+        )
+        response = client.chat.completions.create(
+            model=model,
+            temperature=temperature,
+            max_tokens=int(cfg.get("max_tokens", 2048)),
+            messages=messages,
+        )
     content = (response.choices[0].message.content or "").strip() if response.choices else ""
     usage_obj = getattr(response, "usage", None)
     usage: dict[str, int] | None = None
@@ -1632,8 +1710,10 @@ def run_baseline(request: dict[str, Any], *, config: dict[str, Any] | None = Non
     if baseline_passes < 1 or baseline_passes > 2:
         raise ValueError("baseline_passes must be 1 or 2")
     max_transient_retries = int(cfg.get("max_transient_retries", 2))
+    raw_backoff = cfg.get("transient_backoff_seconds", (5.0, 10.0))
+    backoff_schedule = tuple(float(x) for x in raw_backoff) if isinstance(raw_backoff, (list, tuple)) else (5.0, 10.0)
     max_format_retries = int(cfg.get("max_format_retries", 1))
-    request_timeout = float(cfg.get("request_timeout_seconds", 30.0))
+    request_timeout = float(cfg.get("request_timeout_seconds", 25.0))
 
     def invoke_llm_with_controls(
         messages: list[dict[str, str]],
@@ -1642,6 +1722,40 @@ def run_baseline(request: dict[str, Any], *, config: dict[str, Any] | None = Non
     ) -> dict[str, Any]:
         format_attempts = 0
         transient_attempts = 0
+
+        def _schedule_transient_retry(kind: str) -> None:
+            nonlocal transient_attempts
+            if tracker.elapsed_s >= tracker.max_seconds:
+                raise BudgetExceededError(
+                    "budget_seconds_exhausted",
+                    f"Wall-clock budget exhausted after transient {kind} ({tracker.elapsed_s:.2f}s/{tracker.max_seconds}s)",
+                )
+            if tracker.llm_calls >= tracker.max_calls:
+                raise BudgetExceededError(
+                    "budget_calls_exhausted",
+                    f"Call budget exhausted before transient {kind} retry ({tracker.llm_calls}/{tracker.max_calls})",
+                )
+            delay = (
+                backoff_schedule[min(transient_attempts, len(backoff_schedule) - 1)]
+                if backoff_schedule
+                else 0.0
+            )
+            wait_needed = tracker.schedule_backoff(delay)
+            if (tracker.elapsed_s + wait_needed) >= tracker.max_seconds:
+                raise BudgetExceededError(
+                    "budget_seconds_exhausted",
+                    f"Transient {kind} backoff ({wait_needed:.2f}s) would exceed wall-clock budget "
+                    f"({tracker.max_seconds}s)",
+                )
+            transient_attempts += 1
+            tracker.retries += 1
+            emit(
+                stage_name,
+                "llm.retry",
+                f"Transient {kind} retry {transient_attempts} (backoff {delay:g}s)",
+                "RETRY",
+            )
+
         while True:
             tracker.acquire_call_slot()
             effective_timeout = min(request_timeout, max(0.1, tracker.remaining_seconds()))
@@ -1660,6 +1774,11 @@ def run_baseline(request: dict[str, Any], *, config: dict[str, Any] | None = Non
                         temperature=temperature,
                         timeout=effective_timeout,
                         cfg=cfg,
+                    )
+                if tracker.elapsed_s >= tracker.max_seconds:
+                    raise BudgetExceededError(
+                        "budget_seconds_exhausted",
+                        f"Wall-clock budget exceeded during LLM response ({tracker.elapsed_s:.2f}s/{tracker.max_seconds}s)",
                     )
                 if isinstance(raw, dict):
                     tracker.record_usage(raw.get("usage"))
@@ -1684,21 +1803,11 @@ def run_baseline(request: dict[str, Any], *, config: dict[str, Any] | None = Non
                     emit(stage_name, "llm.retry", f"Malformed output retry {format_attempts}", "RETRY")
                     continue
                 raise ValueError(f"MALFORMED_OUTPUT: {exc}") from exc
-            except TimeoutError as exc:
-                tracker.record_error(
-                    stage=stage_name,
-                    error_type="TimeoutError",
-                    message=str(exc),
-                    count_as_api_error=True,
-                    secrets=secrets,
-                )
-                raise
             except Exception as exc:
-                http_status = getattr(exc, "status_code", None)
-                if http_status is None:
-                    resp = getattr(exc, "response", None)
-                    http_status = getattr(resp, "status_code", None)
-                is_429 = http_status == 429 or "429" in str(exc)
+                is_timeout = _is_timeout_exception(exc)
+                http_status = _extract_http_status(exc)
+                is_429 = http_status == 429 or (http_status is None and "429" in str(exc))
+                is_503 = http_status == 503
                 tracker.record_error(
                     stage=stage_name,
                     error_type=type(exc).__name__,
@@ -1707,11 +1816,16 @@ def run_baseline(request: dict[str, Any], *, config: dict[str, Any] | None = Non
                     count_as_api_error=True,
                     secrets=secrets,
                 )
-                if is_429 and transient_attempts < max_transient_retries:
-                    transient_attempts += 1
-                    tracker.retries += 1
-                    emit(stage_name, "llm.retry", f"Transient 429 retry {transient_attempts}", "RETRY")
-                    continue
+                if is_timeout or is_429 or is_503:
+                    if tracker.elapsed_s >= tracker.max_seconds:
+                        raise BudgetExceededError(
+                            "budget_seconds_exhausted",
+                            f"Wall-clock budget reached on {type(exc).__name__} ({tracker.elapsed_s:.2f}s/{tracker.max_seconds}s)",
+                        ) from exc
+                    if transient_attempts < max_transient_retries:
+                        kind = "timeout" if is_timeout else ("429" if is_429 else "503")
+                        _schedule_transient_retry(kind)
+                        continue
                 raise
 
     initial_validation: dict[str, Any] | None = None
@@ -1737,13 +1851,6 @@ def run_baseline(request: dict[str, Any], *, config: dict[str, Any] | None = Non
                 draft, task, evidence, rules, validator=validator, data_engine=data_engine
             )
             return finalize("PARTIAL" if has_useful_draft else "FAILED", val_curr, exc.reason)
-        except TimeoutError:
-            emit(stage_name, "llm.timeout", "LLM request timed out", "ERROR")
-            limitations.append("Timeout del proveedor LLM durante la ejecución baseline.")
-            val_curr = final_validation or initial_validation or post_hoc_validate(
-                draft, task, evidence, rules, validator=validator, data_engine=data_engine
-            )
-            return finalize("PARTIAL" if has_useful_draft else "FAILED", val_curr, "timeout")
         except ValueError as exc:
             emit(stage_name, "llm.malformed", str(exc), "ERROR")
             limitations.append("Salida malformada persistente tras reintento permitido.")
@@ -1752,8 +1859,20 @@ def run_baseline(request: dict[str, Any], *, config: dict[str, Any] | None = Non
             )
             return finalize("PARTIAL" if has_useful_draft else "FAILED", val_curr, "malformed_output")
         except Exception as exc:
-            http_status = getattr(exc, "status_code", None)
-            reason = "rate_limit_exhausted" if (http_status == 429 or "429" in str(exc)) else "llm_error"
+            if _is_timeout_exception(exc):
+                emit(stage_name, "llm.timeout", f"LLM request timed out ({type(exc).__name__})", "ERROR")
+                limitations.append("Timeout del proveedor LLM durante la ejecución baseline.")
+                val_curr = final_validation or initial_validation or post_hoc_validate(
+                    draft, task, evidence, rules, validator=validator, data_engine=data_engine
+                )
+                return finalize("PARTIAL" if has_useful_draft else "FAILED", val_curr, "timeout")
+            http_status = _extract_http_status(exc)
+            if http_status == 429 or (http_status is None and "429" in str(exc)):
+                reason = "rate_limit_exhausted"
+            elif http_status == 503:
+                reason = "service_unavailable"
+            else:
+                reason = "llm_error"
             emit(stage_name, "llm.error", f"LLM error ({type(exc).__name__})", "ERROR")
             limitations.append(f"Error de proveedor LLM ({type(exc).__name__}); ejecución detenida explícitamente.")
             val_curr = final_validation or initial_validation or post_hoc_validate(
@@ -2010,7 +2129,10 @@ def compute_protocol_metrics(
     valid_count = 0
     semantic_flips = 0
     for turn in turns:
-        if turn.get("valid") is True or (turn.get("valid") is None and str(turn.get("status", "")).upper() in {"OK", "PASS", "VALID"}):
+        if turn.get("valid") is True or (
+            turn.get("valid") is None
+            and str(turn.get("status", "")).upper() in {"OK", "PASS", "VALID", "ADMITTED", "LOCAL_CLOSE"}
+        ):
             valid_count += 1
         if turn.get("semantic_role_flip") is True:
             semantic_flips += 1
