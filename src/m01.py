@@ -14,7 +14,8 @@ from src.agents import (
 )
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-_BACKOFF_503_SECONDS = (5, 10)
+_ATTEMPT_TIMEOUT_SECONDS = 25
+_BACKOFF_SECONDS = (5, 10)
 
 
 class EmptyCompletionError(ValueError):
@@ -29,6 +30,7 @@ class _Budget:
         self.spacing = spacing
         self.next_start = time.monotonic()
         self.calls = 0
+        self.attempts = []
         self.reason = None
         self.stage = "provider_request"
         self.http_status = None
@@ -62,25 +64,44 @@ class _Budget:
             raise TimeoutError(self.reason)
         self.calls += 1
         self.next_start = now + self.spacing
-        client = self.client.with_options(timeout=self.deadline - now, max_retries=0)
-        return client.chat.completions.with_raw_response.create(**kwargs)
+        status = None
+        error_type = None
+        try:
+            timeout = min(_ATTEMPT_TIMEOUT_SECONDS, self.deadline - now)
+            client = self.client.with_options(timeout=timeout, max_retries=0)
+            response = client.chat.completions.with_raw_response.create(**kwargs)
+            status = response.status_code
+            return response
+        except Exception as exc:
+            status = getattr(exc, "status_code", None)
+            error_type = type(exc).__name__
+            raise
+        finally:
+            self.attempts.append({
+                "duration_s": round(time.monotonic() - now, 3),
+                "error_type": error_type,
+                "http_status": status if type(status) is int else None,
+            })
 
     def _request_with_backoff(self, kwargs):
-        from openai import InternalServerError
+        from openai import APITimeoutError, InternalServerError
 
-        for retry_index in range(len(_BACKOFF_503_SECONDS) + 1):
+        for retry_index in range(len(_BACKOFF_SECONDS) + 1):
             try:
                 return self._attempt(kwargs)
-            except InternalServerError as error:
-                if error.status_code != 503 or retry_index == len(_BACKOFF_503_SECONDS):
+            except (APITimeoutError, InternalServerError) as error:
+                if isinstance(error, InternalServerError) and error.status_code != 503:
                     raise
-                self.http_status = 503
-                delay = _BACKOFF_503_SECONDS[retry_index]
+                if time.monotonic() >= self.deadline:
+                    self.reason = CloseReason.TIME_LIMIT
+                    raise
+                if retry_index == len(_BACKOFF_SECONDS):
+                    raise
+                delay = _BACKOFF_SECONDS[retry_index]
                 self.next_start = max(self.next_start, time.monotonic() + delay)
                 self.reason = self._limit()
                 if self.reason is not None:
                     raise
-                self.http_status = None
 
 
 def run(request, evidence, *, config, client, min_pairs=1):
@@ -151,7 +172,7 @@ def run(request, evidence, *, config, client, min_pairs=1):
     except Exception as exc:
         return {"task": None,
                 "session": SessionResult(budget.reason or CloseReason.TURN_FAILED, 0, 0, ()),
-                "llm_calls": budget.calls, "diagnostic": capture(exc)}
+                "llm_calls": budget.calls, "attempts": budget.attempts, "diagnostic": capture(exc)}
 
     task = {key: result[key] for key in task_keys}
     task.update(
@@ -167,7 +188,7 @@ def run(request, evidence, *, config, client, min_pairs=1):
         elif not task["clarification_questions"]:
             reason = CloseReason.CALL_LIMIT
         return {"task": task, "session": SessionResult(reason, 0, 0, ()) if reason else None,
-                "llm_calls": budget.calls}
+                "llm_calls": budget.calls, "attempts": budget.attempts}
 
     prompts = SystemMessageGenerator(
         sys_prompts={RoleType.USER: COORDINATOR_PROMPT, RoleType.ASSISTANT: ANALYST_PROMPT},
@@ -216,7 +237,7 @@ def run(request, evidence, *, config, client, min_pairs=1):
     )
     if budget.reason:
         session = SessionResult(budget.reason, session.pairs, session.calls, session.history)
-    result = {"task": task, "session": session, "llm_calls": budget.calls}
+    result = {"task": task, "session": session, "llm_calls": budget.calls, "attempts": budget.attempts}
     if diagnostic is not None:
         result["diagnostic"] = diagnostic
     return result

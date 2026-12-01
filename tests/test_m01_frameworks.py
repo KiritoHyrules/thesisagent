@@ -46,7 +46,7 @@ class FrameworkTests(unittest.TestCase):
             self.assertEqual(run.call_args.args[0]["request_id"], "M01_SYNTHETIC_TWO_PAIRS")
             self.assertEqual(json.loads(output.getvalue())["session"]["pairs"], pairs)
 
-    def run_mock(self, request, replies, *, max_calls=6, max_seconds=60):
+    def run_mock(self, request, replies, *, max_calls=6, max_seconds=60, timeouts=None):
         import httpx
         from openai import OpenAI
 
@@ -58,6 +58,13 @@ class FrameworkTests(unittest.TestCase):
             payload = json.loads(request.content)
             calls.append((now[0], payload))
             reply = next(replies)
+            if timeouts is not None:
+                timeouts.append(set(request.extensions["timeout"].values()))
+            if isinstance(reply, tuple):
+                elapsed, reply = reply
+                now[0] += elapsed
+            if reply is None:
+                raise httpx.ReadTimeout("private timeout detail", request=request)
             if isinstance(reply, int):
                 return httpx.Response(reply, json={"error": {"message": "private test detail"}})
             return httpx.Response(200, json={
@@ -190,3 +197,73 @@ class FrameworkTests(unittest.TestCase):
                 self.assertEqual((result["session"].reason, result["session"].pairs), (reason, 0))
                 self.assertEqual(result["diagnostic"]["http_status"], 503)
                 self.assertNotIn("private test detail", repr(result))
+
+    def test_timeout_and_503_share_retry_policy(self):
+        request = {"request_id": "synthetic", "query": "Assess fixture coverage"}
+        task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
+        flight_timeouts = []
+        result, calls = self.run_mock(request, (
+            task, (25, None), (1, 503), "Instruction: Inspect E1.\nInput: E1.",
+            "Solution: E1 is present.\nNext request.",
+            "Instruction: Check access.\nInput: E1.",
+            "Solution: E1 does not establish access.\nNext request.",
+            "<CAMEL_TASK_DONE>",
+        ), max_calls=8, max_seconds=180, timeouts=flight_timeouts)
+        self.assertEqual(result["session"].reason, CloseReason.LOCAL_CLOSE)
+        self.assertEqual((result["session"].pairs, result["session"].calls, result["llm_calls"]), (2, 5, 8))
+        self.assertEqual([t for t, _ in calls], [0, 5, 35, 46, 51, 56, 61, 66])
+        self.assertEqual(flight_timeouts, [{25}] * 8)
+        self.assertEqual(len(result["attempts"]), 8)
+        self.assertEqual(result["attempts"][1:3], [
+            {"duration_s": 25, "error_type": "APITimeoutError", "http_status": None},
+            {"duration_s": 1, "error_type": "InternalServerError", "http_status": 503},
+        ])
+        self.assertNotIn("diagnostic", result)
+
+    def test_timeout_distinguishes_retry_exhaustion_from_global_deadline(self):
+        request = {"request_id": "synthetic", "query": "Assess fixture coverage"}
+        task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
+        for seconds, responses, starts, caps, reason in (
+            (180, ((25, None), (25, None), (25, None)), [0, 5, 35, 70], [25] * 4, CloseReason.TURN_FAILED),
+            (9, ((4, None),), [0, 5], [9, 4], CloseReason.TIME_LIMIT),
+            (12, ((2, None),), [0, 5], [12, 7], CloseReason.TIME_LIMIT),
+        ):
+            with self.subTest(seconds=seconds):
+                timeouts = []
+                result, calls = self.run_mock(request, (task, *responses), max_seconds=seconds, timeouts=timeouts)
+                self.assertEqual([t for t, _ in calls], starts)
+                self.assertEqual(timeouts, [{cap} for cap in caps])
+                self.assertEqual(result["llm_calls"], len(starts))
+                self.assertEqual((result["session"].reason, result["session"].pairs), (reason, 0))
+                self.assertEqual(result["diagnostic"]["error_type"], "APITimeoutError")
+                self.assertIsNone(result["diagnostic"]["http_status"])
+                self.assertEqual(result["attempts"][-1]["duration_s"], responses[-1][0])
+                self.assertNotIn("private timeout detail", repr(result))
+
+    def test_mixed_timeout_exhaustion_and_call_cap_do_not_send_an_extra_request(self):
+        request = {"request_id": "synthetic", "query": "Assess fixture coverage"}
+        task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
+        for cap, statuses, starts, reason in (
+            (8, [200, 503, None, 503], [0, 5, 12, 25], CloseReason.TURN_FAILED),
+            (3, [200, 503, None], [0, 5, 12], CloseReason.CALL_LIMIT),
+        ):
+            with self.subTest(cap=cap):
+                result, calls = self.run_mock(request, (
+                    task, (2, 503), (3, None), (4, 503), "Unexpected extra request",
+                ), max_calls=cap)
+                self.assertEqual([t for t, _ in calls], starts)
+                self.assertEqual([a["http_status"] for a in result["attempts"]], statuses)
+                self.assertEqual(result["llm_calls"], len(starts))
+                self.assertEqual(result["session"].reason, reason)
+
+    def test_late_coordinator_response_does_not_enter_dialogue(self):
+        request = {"request_id": "synthetic", "query": "Assess fixture coverage"}
+        task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
+        result, calls = self.run_mock(request, (
+            task, (181, "Instruction: Inspect E1.\nInput: E1."),
+        ), max_seconds=180)
+        self.assertEqual([t for t, _ in calls], [0, 5])
+        self.assertEqual(result["llm_calls"], 2)
+        self.assertEqual(result["attempts"][-1]["duration_s"], 181)
+        self.assertEqual(result["session"].reason, CloseReason.TIME_LIMIT)
+        self.assertEqual(result["session"].history, ())
