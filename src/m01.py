@@ -110,7 +110,19 @@ class _Budget:
                 if retry_index == len(_BACKOFF_SECONDS):
                     raise
                 delay = _BACKOFF_SECONDS[retry_index]
-                self.next_start = max(self.next_start, time.monotonic() + delay)
+                if self.rate_limiter is not None:
+                    delay = self.rate_limiter.schedule_backoff(delay)
+                    sleep_fn = getattr(self.rate_limiter, "sleep_fn", time.sleep)
+                    clock = getattr(self.rate_limiter, "clock", time.monotonic)
+                else:
+                    sleep_fn = time.sleep
+                    clock = time.monotonic
+                sleep_fn(delay)
+                now = clock()
+                if now >= self.deadline:
+                    self.reason = CloseReason.TIME_LIMIT
+                    raise TimeoutError(self.reason)
+                self.next_start = max(self.next_start, now + delay)
                 self.reason = self._limit()
                 if self.reason is not None:
                     raise
