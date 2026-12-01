@@ -19,14 +19,16 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Linux/macOS: `python3.12 -m venv .venv` y `.venv/bin/python -m unittest discover -s tests -v`. En VS Code elegir intérprete virtual. El test inicial solo verifica fundación. Después de A01 y merge de requirements, ejecutar:
+Linux/macOS: `python3.12 -m venv .venv` y `.venv/bin/python -m unittest discover -s tests -v`. Si Windows no tiene Python 3.12 registrado en `py` pero ya está instalado con `uv`, puede usarse `uv venv --python 3.12 --seed .venv`. En VS Code elegir el intérprete virtual. Los tests iniciales solo verifican la fundación. Para el candidato aislado de A01, desde su rama:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pip check
 ```
 
-I1 documentará configuración del proveedor elegido, variables exactas y versiones tras A01. `.env.example` es una plantilla sin claves; `.env` está ignorado, pero no se carga automáticamente hasta implementar dicha función. Usar variables de entorno de la sesión si no hay cargador. Cada uno usa su propia clave; nunca pegarla en Git, issues o logs. No activar facturación sin autorización.
+El candidato de A01 **no** se mezcla con el lock de I2: A03 debe ratificar el entorno común. Consultar [la evidencia de A01](results/poc/I1.md) para reproducir la comprobación y ver qué falta. `.env.example` es una plantilla sin claves; `.env` está ignorado y no se carga automáticamente. Cada integrante usa su propia clave en variables de entorno de la sesión; nunca pegar claves en Git, issues o logs. No activar facturación sin autorización.
+
+La prueba real de A01 se ejecuta con `python -m scripts.a01_gemini --confirm-free-tier` **solo** después de verificar en Google AI Studio que la clave pertenece a un proyecto Free Tier sin facturación. Las instrucciones para introducirla sin eco y retirarla al terminar están en la evidencia de A01.
 
 ## Qué modifica cada integrante
 
