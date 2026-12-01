@@ -2,9 +2,9 @@
   "status": "PENDING_A03",
   "python_candidate": "3.12",
   "framework_candidate": "AutoGen 0.2",
-  "camel_mode": null,
-  "model": null,
-  "provider": null,
+  "camel_mode": "official_library",
+  "model": "gemini-3.1-flash-lite",
+  "provider": "gemini_developer_api",
   "corpus_path": "data/documents.csv",
   "lines_path": "data/research_lines.csv",
   "rules_path": "data/grounding_rules.json",
@@ -18,5 +18,10 @@
   "temperature_candidate": 0.0,
   "baseline_passes_candidate": 2,
   "holdout_repeat_cases_candidate": 2,
-  "holdout_repetitions_candidate": 3
+  "holdout_repetitions_candidate": 3,
+  "holdout_cases_candidate": 8,
+  "project_rate_limit_candidate": {
+    "max_requests_per_minute": 12,
+    "min_request_spacing_seconds": 5
+  }
 }
