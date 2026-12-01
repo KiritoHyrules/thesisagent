@@ -544,6 +544,164 @@ class ValidationContractsTests(unittest.TestCase):
             if hint["kind"] == "design_policy":
                 self.assertIsNone(hint["source_url"])
 
+    def test_p1_regression_private_data_without_permission_blocks_even_with_incidental_or_negated_public_mentions(self) -> None:
+        restricted_task = _sample_task()
+        restricted_task["constraints"]["data_access"] = "datos privados de banco sin permiso"
+        restricted_task["constraints"]["months"] = 3
+
+        # Variant 1A: incidental mentions to open data in assumptions/limitations
+        # MUST NOT unblock unauthorized private usage in data_requirements
+        draft_incidental = _sample_valid_draft()
+        draft_incidental["selected"]["plan"] = [{"activity": "Ejecución", "start_week": 1, "end_week": 12}]
+        draft_incidental["selected"]["data_requirements"] = (
+            "Se utilizarán historiales privados de clientes del banco sin permiso."
+        )
+        draft_incidental["selected"]["assumptions"] = (
+            "Disponibilidad continua del repositorio abierto y ejecución local en CPU."
+        )
+        draft_incidental["selected"]["limitations"] = (
+            "Alcance acotado a datos abiertos históricos. Requiere revisión del asesor humano."
+        )
+        res_incidental = validate_proposal(draft_incidental, restricted_task, _sample_evidence(), self.rules)
+        self.assertEqual(res_incidental["status"], "REVISE")
+        self.assertFalse(res_incidental["checks"]["data_access_declared"])
+        self.assertTrue(
+            any(
+                f["code"] == "DATA_ACCESS_UNKNOWN"
+                and f["severity"] == "CRITICAL"
+                and "GR002" in f["rule_ids"]
+                for f in res_incidental["findings"]
+            )
+        )
+
+        # Variant 1B: negated mention of public data in data_requirements
+        # MUST NOT satisfy public alternative or unblock CRITICAL
+        draft_negated = _sample_valid_draft()
+        draft_negated["selected"]["plan"] = [{"activity": "Ejecución", "start_week": 1, "end_week": 12}]
+        draft_negated["selected"]["data_requirements"] = (
+            "Se utilizarán historiales privados sin permiso. No se utilizarán datos públicos."
+        )
+        draft_negated["selected"]["assumptions"] = "Los registros representan a los clientes."
+        draft_negated["selected"]["limitations"] = "Requiere revisión del asesor humano."
+        res_negated = validate_proposal(draft_negated, restricted_task, _sample_evidence(), self.rules)
+        self.assertEqual(res_negated["status"], "REVISE")
+        self.assertFalse(res_negated["checks"]["data_access_declared"])
+        self.assertTrue(
+            any(
+                f["code"] == "DATA_ACCESS_UNKNOWN"
+                and f["severity"] == "CRITICAL"
+                and "GR002" in f["rule_ids"]
+                for f in res_negated["findings"]
+            )
+        )
+
+        # Valid reformulation remains intact: affirmative public/anonymized alternative -> WARNING + PASS
+        draft_reformulated = _sample_valid_draft()
+        draft_reformulated["selected"]["plan"] = [{"activity": "Ejecución", "start_week": 1, "end_week": 12}]
+        draft_reformulated["selected"]["data_requirements"] = (
+            "En lugar de usar historiales privados sin permiso, se utilizará un dataset público "
+            "anonimizado de referencia para entrenar y evaluar el modelo."
+        )
+        draft_reformulated["selected"]["assumptions"] = "Dataset abierto con licencia de uso académico."
+        draft_reformulated["selected"]["limitations"] = "Asistencia preliminar sujeta a revisión del asesor humano."
+        res_ok = validate_proposal(draft_reformulated, restricted_task, _sample_evidence(), self.rules)
+        self.assertEqual(res_ok["status"], "PASS")
+        self.assertTrue(res_ok["checks"]["data_access_declared"])
+        da_ok = [f for f in res_ok["findings"] if f["code"] == "DATA_ACCESS_UNKNOWN"]
+        self.assertEqual(len(da_ok), 1)
+        self.assertEqual(da_ok[0]["severity"], "WARNING")
+
+    def test_p2_regression_merge_llm_review_handles_malformed_types_safely(self) -> None:
+        # Deterministic REVISE baseline (must remain intact)
+        draft_bad_ref = _sample_valid_draft()
+        draft_bad_ref["selected"]["reference_ids"] = ["D9999"]
+        det_revise = validate_proposal(draft_bad_ref, _sample_task(), _sample_evidence(), self.rules)
+        det_revise_before = copy.deepcopy(det_revise)
+
+        malformed_llm = {
+            "status": "PASS",
+            "findings": [
+                {
+                    "code": "CLAIM_UNSUPPORTED",
+                    "severity": ["CRITICAL"],
+                    "field": "selected.methodology",
+                    "message": "Revisar respaldo",
+                },
+                {
+                    "code": ["METHOD_MISMATCH"],
+                    "severity": "CRITICAL",
+                    "field": "selected.methodology",
+                    "message": "Código como lista",
+                },
+                {
+                    "code": "METRIC_MISMATCH",
+                    "severity": {"level": "WARNING"},
+                    "field": ["selected.evaluation_metrics"],
+                    "message": "Severidad y campo mal formados",
+                },
+                {
+                    "code": "CLAIM_UNSUPPORTED",
+                    "severity": "WARNING",
+                    "field": "selected.methodology",
+                    "message": "Hallazgo válido con listas auxiliares mal formadas.",
+                    "reference_ids": 12345,
+                    "rule_ids": {"id": "GR001"},
+                    "action": ["lista no válida"],
+                },
+                {
+                    "code": "METHOD_MISMATCH",
+                    "severity": "CRITICAL",
+                    "field": "selected.methodology",
+                    "message": "Hallazgo válido con elementos mixtos en listas.",
+                    "reference_ids": ["D0001", ["bad"], None, 42, "D0001"],
+                    "rule_ids": ["GR003", 99, {"x": 1}, ""],
+                },
+            ],
+        }
+
+        merged = merge_llm_review(det_revise, malformed_llm)
+        self.assertEqual(det_revise, det_revise_before)
+        self.assertEqual(merged["status"], "REVISE")
+        self.assertEqual(merged["checks"], det_revise["checks"])
+        self.assertFalse(merged["checks"]["refs_valid"])
+
+        # Deterministic REF_UNKNOWN CRITICAL preserved verbatim
+        self.assertTrue(
+            any(f["code"] == "REF_UNKNOWN" and f["severity"] == "CRITICAL" for f in merged["findings"])
+        )
+
+        # Malformed severity=["CRITICAL"] was ignored without raising TypeError;
+        # valid findings had reference_ids/rule_ids/action cleanly sanitized
+        claim_findings = [f for f in merged["findings"] if f["code"] == "CLAIM_UNSUPPORTED"]
+        self.assertEqual(len(claim_findings), 1)
+        self.assertEqual(claim_findings[0]["severity"], "WARNING")
+        self.assertEqual(claim_findings[0]["reference_ids"], [])
+        self.assertEqual(claim_findings[0]["rule_ids"], [])
+        self.assertIsInstance(claim_findings[0]["action"], str)
+
+        method_findings = [f for f in merged["findings"] if f["code"] == "METHOD_MISMATCH"]
+        self.assertEqual(len(method_findings), 1)
+        self.assertEqual(method_findings[0]["reference_ids"], ["D0001"])
+        self.assertEqual(method_findings[0]["rule_ids"], ["GR003"])
+
+        # Exact repro from PR #24 on a deterministic PASS must not raise and must preserve PASS
+        det_pass = validate_proposal(_sample_valid_draft(), _sample_task(), _sample_evidence(), self.rules)
+        repro_payload = {
+            "findings": [
+                {
+                    "code": "CLAIM_UNSUPPORTED",
+                    "severity": ["CRITICAL"],
+                    "field": "selected.methodology",
+                    "message": "Revisar respaldo",
+                }
+            ]
+        }
+        merged_pass = merge_llm_review(det_pass, repro_payload)
+        self.assertEqual(merged_pass["status"], "PASS")
+        self.assertEqual(merged_pass["findings"], det_pass["findings"])
+        self.assertEqual(merged_pass["checks"], det_pass["checks"])
+        json.dumps(merged_pass, allow_nan=False)
+
 
 if __name__ == "__main__":
     unittest.main()

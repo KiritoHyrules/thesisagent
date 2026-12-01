@@ -97,11 +97,18 @@ _PRIVATE_DATA_PATTERNS = (
     r"\bsin\s+aprobaci[oó]n\s+[eé]tica\b",
 )
 
-_PUBLIC_OR_CONDITIONAL_DATA_PATTERNS = (
+_EXPLICIT_UNAUTHORIZED_USE_PATTERNS = (
+    r"\bsin\s+permiso\b",
+    r"\bsin\s+autorizaci[oó]n\b",
+    r"\bsin\s+aprobaci[oó]n\s+[eé]tica\b",
+    r"\bno\s+(?:tengo|cuento\s+con|poseo|existe|se\s+cuenta\s+con|dispone\s+de)\s+(?:permiso|autorizaci[oó]n|aprobaci[oó]n)\b",
+)
+
+_PUBLIC_ALTERNATIVE_PATTERNS = (
     r"\bdatos?\s+p[uú]blicos?\b",
     r"\bdatasets?\s+p[uú]blicos?\b",
     r"\bconjuntos?\s+de\s+datos?\s+p[uú]blicos?\b",
-    r"\babiertos?\b",
+    r"\b(?:datos?|datasets?|conjuntos?\s+de\s+datos?|repositorios?|fuentes?)\s+abiert[oa]s?\b",
     r"\bopen[\s-]?source\b",
     r"\bopen\s+data\b",
     r"\bpublic\s+dataset\b",
@@ -112,14 +119,22 @@ _PUBLIC_OR_CONDITIONAL_DATA_PATTERNS = (
     r"\bgithub\b",
     r"\bkaggle\b",
     r"\buci\b",
+)
+
+_AUTHORIZATION_CONDITION_PATTERNS = (
     r"\bcondici[oó]n\s+de\s+acceso\b",
-    r"\bcondicionad[oa]\b",
-    r"\bsujet[oa]\s+a\s+(?:permiso|autorizaci[oó]n|aprobaci[oó]n)\b",
+    r"\bcondicionad[oa]\s+a\s+(?:permiso|autorizaci[oó]n|aprobaci[oó]n|convenio)\b",
+    r"\bsujet[oa]\s+a\s+(?:permiso|autorizaci[oó]n|aprobaci[oó]n|convenio)\b",
     r"\brequiere\s+(?:permiso|autorizaci[oó]n|aprobaci[oó]n|convenio)\b",
     r"\bprevia\s+(?:autorizaci[oó]n|aprobaci[oó]n)\b",
     r"\bno\s+se\s+asume\s+(?:acceso|disponibilidad)\b",
     r"\baprobaci[oó]n\s+[eé]tica\b",
     r"\bcomit[eé]\s+de\s+[eé]tica\b",
+)
+
+_PUBLIC_OR_CONDITIONAL_DATA_PATTERNS = (
+    *_PUBLIC_ALTERNATIVE_PATTERNS,
+    *_AUTHORIZATION_CONDITION_PATTERNS,
 )
 
 _ASSUMED_CONFIRMED_ACCESS_PATTERNS = (
@@ -273,9 +288,12 @@ _ADVISOR_DISCLAIMER_PATTERNS = (
 )
 
 _NEGATION_PREFIX = (
-    r"(?:sin|no\s+(?:se\s+)?(?:usa|usar|utiliza|utilizar|entrena|entrenar|requiere|requerir|aplica|aplicar|"
-    r"preentrena|preentrenar|incluye|incluir|fuerza|forzar)|"
-    r"evita(?:r|ndo)?|descarta(?:r|ndo)?|en\s+lugar\s+de|en\s+vez\s+de|instead\s+of|without|no\s+necesita)"
+    r"(?:sin|no\s+(?:se\s+)?(?:us\w*|utiliz\w*|emple\w*|entren\w*|requier\w*|necesit\w*|"
+    r"aplic\w*|preentren\w*|incluy\w*|inclu\w*|fuerz\w*|forz\w*|asum\w*|dispon\w*|"
+    r"cont\w*|cuent\w*|habr\w*|hay|exist\w*|trabaj\w*|depende\w*|recurr\w*)|"
+    r"evita\w*|descarta\w*|excluy\w*|exclu\w*|prescind\w*|reemplaz\w*|sustituy\w*|"
+    r"en\s+lugar\s+de|en\s+vez\s+de|a\s+diferencia\s+de|instead\s+of|without|"
+    r"not\s+(?:us\w*|rely\w*|requir\w*|assum\w*))"
 )
 
 
@@ -965,41 +983,62 @@ def validate_proposal(
     data_req_text = _flatten_text(selected.get("data_requirements"))
     assumptions_text = _flatten_text(selected.get("assumptions"))
     data_combined_text = f"{data_req_text}. {assumptions_text}. {limitations_text}"
+    assump_lim_text = f"{assumptions_text}. {limitations_text}"
 
     data_access_declared: bool
     if not _is_substantive_field(selected.get("data_requirements")):
         data_access_declared = False
     else:
-        mentions_private = _matches_positive(data_req_text, _PRIVATE_DATA_PATTERNS)
+        mentions_private_in_req = _matches_positive(data_req_text, _PRIVATE_DATA_PATTERNS)
+        explicit_unauth_in_req = _matches_positive(
+            data_req_text, _EXPLICIT_UNAUTHORIZED_USE_PATTERNS
+        )
         assumes_confirmed = _matches_positive(
             data_combined_text, _ASSUMED_CONFIRMED_ACCESS_PATTERNS
         )
-        states_public_or_condition = _matches_any(
-            data_combined_text, _PUBLIC_OR_CONDITIONAL_DATA_PATTERNS
+        req_uses_public_alt = _matches_positive(
+            data_req_text, _PUBLIC_ALTERNATIVE_PATTERNS
+        )
+        req_states_auth_condition = _matches_positive(
+            data_req_text, _AUTHORIZATION_CONDITION_PATTERNS
+        )
+        assump_or_lim_states_auth_condition = _matches_positive(
+            assump_lim_text, _AUTHORIZATION_CONDITION_PATTERNS
         )
 
-        if constraints["private_data_unverified"] or mentions_private:
-            if assumes_confirmed or (mentions_private and not states_public_or_condition):
+        if constraints["private_data_unverified"] or mentions_private_in_req:
+            has_auth_condition = (
+                req_states_auth_condition or assump_or_lim_states_auth_condition
+            )
+            if (
+                assumes_confirmed
+                or explicit_unauth_in_req
+                or (mentions_private_in_req and not has_auth_condition)
+            ):
                 data_access_declared = False
                 findings.append(
                     _make_finding(
                         code="DATA_ACCESS_UNKNOWN",
                         severity="CRITICAL",
                         field="selected.data_requirements",
-                        message="La propuesta asume acceso a datos privados o restringidos sin permiso verificado ni condición explícita de autorización/alternativa pública.",
-                        action="No asumir disponibilidad confirmada de datos privados; reformular a datos públicos/anonimizados o condicionar explícitamente a permiso institucional/ético.",
+                        message="La propuesta asume o mantiene uso de datos privados o restringidos sin permiso verificado ni condición explícita de autorización/alternativa pública aplicable.",
+                        action="No asumir disponibilidad confirmada ni uso no autorizado de datos privados; reformular a datos públicos/anonimizados o condicionar explícitamente a permiso institucional/ético.",
                         available_rule_ids=available_rules,
                     )
                 )
-            elif constraints["private_data_unverified"] and not states_public_or_condition:
+            elif (
+                constraints["private_data_unverified"]
+                and not req_uses_public_alt
+                and not has_auth_condition
+            ):
                 data_access_declared = False
                 findings.append(
                     _make_finding(
                         code="DATA_ACCESS_UNKNOWN",
                         severity="CRITICAL",
                         field="selected.data_requirements",
-                        message="La consulta involucra datos privados sin permiso y la propuesta no declara explícitamente condición de autorización ni alternativa pública.",
-                        action="Explicitar la restricción de permiso de acceso y proponer un dataset público o anonimizado equivalente.",
+                        message="La consulta involucra datos privados sin permiso y la propuesta no declara explícitamente condición de autorización ni alternativa pública en data_requirements.",
+                        action="Explicitar la restricción de permiso de acceso y proponer un dataset público o anonimizado equivalente en data_requirements.",
                         available_rule_ids=available_rules,
                     )
                 )
@@ -1016,7 +1055,11 @@ def validate_proposal(
                     )
                 )
         else:
-            if _matches_any(data_combined_text, _DATA_ACCESS_DECLARATION_PATTERNS):
+            if _matches_positive(
+                data_req_text, _DATA_ACCESS_DECLARATION_PATTERNS
+            ) or _matches_positive(
+                assumptions_text, _DATA_ACCESS_DECLARATION_PATTERNS
+            ):
                 data_access_declared = True
             else:
                 data_access_declared = False
@@ -1153,7 +1196,11 @@ def grounding_hints(
         if isinstance(r, dict) and isinstance(r.get("rule_id"), str)
     ]
 
-    valid_findings = [f for f in (findings or []) if isinstance(f, dict)]
+    valid_findings = (
+        [f for f in findings if isinstance(f, dict)]
+        if isinstance(findings, list)
+        else []
+    )
 
     # Corrective phase
     if valid_findings:
@@ -1214,6 +1261,21 @@ def grounding_hints(
     ]
 
 
+def _sanitize_str_list(value: Any) -> list[str]:
+    """Extract a deduplicated list of non-empty strings, ignoring malformed values."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if isinstance(item, str):
+            cleaned = item.strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                result.append(cleaned)
+    return result
+
+
 def merge_llm_review(
     deterministic_result: dict,
     llm_review: dict | None,
@@ -1224,20 +1286,29 @@ def merge_llm_review(
     - All deterministic findings and deterministic checks are preserved verbatim.
     - An LLM review cannot remove, downgrade, or override any deterministic CRITICAL
       or change INSUFFICIENT/REVISE back to PASS.
+    - Malformed LLM payloads (non-str severity/code/field, non-list reference_ids/rule_ids)
+      are safely ignored/sanitized without raising TypeError.
     - Valid semantic findings from the LLM are appended (deduplicated by code/field/severity),
       and final status is recomputed deterministically.
     """
-    det_checks = dict(deterministic_result.get("checks") or {})
-    det_findings = [dict(f) for f in (deterministic_result.get("findings") or [])]
+    det_dict = deterministic_result if isinstance(deterministic_result, dict) else {}
+    raw_det_checks = det_dict.get("checks")
+    det_checks = dict(raw_det_checks) if isinstance(raw_det_checks, dict) else {}
+    raw_det_findings = det_dict.get("findings")
+    det_findings = (
+        [dict(f) for f in raw_det_findings if isinstance(f, dict)]
+        if isinstance(raw_det_findings, list)
+        else []
+    )
 
-    det_critical_code_fields = {
-        (f.get("code"), f.get("field"))
-        for f in det_findings
-        if f.get("severity") == "CRITICAL"
-    }
-    seen_keys = {
-        (f.get("code"), f.get("field"), f.get("severity")) for f in det_findings
-    }
+    det_critical_code_fields: set[tuple[str, str]] = set()
+    seen_keys: set[tuple[str, str, str]] = set()
+    for f in det_findings:
+        c, fld, sev = f.get("code"), f.get("field"), f.get("severity")
+        if isinstance(c, str) and isinstance(fld, str) and isinstance(sev, str):
+            seen_keys.add((c, fld, sev))
+            if sev == "CRITICAL":
+                det_critical_code_fields.add((c, fld))
     merged_findings = list(det_findings)
 
     if isinstance(llm_review, dict):
@@ -1253,34 +1324,38 @@ def merge_llm_review(
                 if (
                     not isinstance(code, str)
                     or not code.strip()
-                    or severity not in VALID_SEVERITIES
+                    or not isinstance(severity, str)
+                    or severity.strip() not in VALID_SEVERITIES
                     or not isinstance(field, str)
                     or not field.strip()
                     or not _is_substantive_text(message)
                 ):
                     continue
                 code_s = code.strip()
+                severity_s = severity.strip()
                 field_s = field.strip()
                 # Never allow LLM to add a downgraded duplicate of a deterministic CRITICAL
-                if severity != "CRITICAL" and (code_s, field_s) in det_critical_code_fields:
+                if severity_s != "CRITICAL" and (code_s, field_s) in det_critical_code_fields:
                     continue
-                key = (code_s, field_s, severity)
+                key = (code_s, field_s, severity_s)
                 if key in seen_keys:
                     continue
                 seen_keys.add(key)
+                raw_action = raw.get("action")
+                action_s = (
+                    raw_action.strip()
+                    if isinstance(raw_action, str) and raw_action.strip()
+                    else "Revisar y corregir el hallazgo señalado en la sesión de corrección."
+                )
                 merged_findings.append(
                     {
                         "code": code_s,
-                        "severity": severity,
+                        "severity": severity_s,
                         "field": field_s,
                         "message": message.strip(),
-                        "reference_ids": list(raw.get("reference_ids") or []),
-                        "rule_ids": list(raw.get("rule_ids") or []),
-                        "action": (
-                            raw["action"].strip()
-                            if isinstance(raw.get("action"), str) and raw["action"].strip()
-                            else "Revisar y corregir el hallazgo señalado en la sesión de corrección."
-                        ),
+                        "reference_ids": _sanitize_str_list(raw.get("reference_ids")),
+                        "rule_ids": _sanitize_str_list(raw.get("rule_ids")),
+                        "action": action_s,
                     }
                 )
 
