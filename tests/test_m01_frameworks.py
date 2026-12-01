@@ -137,7 +137,7 @@ class FrameworkTests(unittest.TestCase):
             ((task, "Instruction: Inspect E1.\nInput: E1."), "bilateral", "analyst"),
         ):
             for response, stage, error, status in (
-                (429, "provider_request", "RateLimitError", 429),
+                (400, "provider_request", "BadRequestError", 400),
                 ([], "provider_response", "EmptyCompletionError", 200),
             ):
                 with self.subTest(role=role, response=response):
