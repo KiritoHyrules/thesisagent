@@ -121,24 +121,30 @@ class FrameworkTests(unittest.TestCase):
         self.assertEqual(result["task"]["unknowns"], ["problem", "data", "skills", "timeline"])
         self.assertEqual(result["task"]["clarification_questions"], ["What problem do you want to solve?"])
 
-    def test_first_coordinator_failure_distinguishes_http_from_empty_completion(self):
+    def test_provider_failure_distinguishes_http_from_empty_completion(self):
         request = {"request_id": "synthetic", "query": "Assess fixture coverage", "months": 4}
         task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
-        for response, stage, error, status in (
-            (429, "provider_request", "RateLimitError", 429),
-            ([], "provider_response", "EmptyCompletionError", 200),
+        for prefix, phase, role in (
+            ((), "task_specification", "task_specifier"),
+            ((task,), "bilateral", "coordinator"),
+            ((task, "Instruction: Inspect E1.\nInput: E1."), "bilateral", "analyst"),
         ):
-            with self.subTest(response=response):
-                result, calls = self.run_mock(request, (task, response))
-                self.assertEqual((result["llm_calls"], len(calls)), (2, 2))
-                self.assertEqual(result["session"].reason, CloseReason.TURN_FAILED)
-                self.assertEqual(result["session"].history, ())
-                self.assertEqual(result["diagnostic"], {
-                    "phase": "bilateral", "role": "coordinator", "stage": stage,
-                    "error_type": error, "http_status": status,
-                })
-                self.assertNotIn("private test detail", repr(result))
-                self.assertNotIn("api_key", repr(result))
+            for response, stage, error, status in (
+                (429, "provider_request", "RateLimitError", 429),
+                ([], "provider_response", "EmptyCompletionError", 200),
+            ):
+                with self.subTest(role=role, response=response):
+                    result, calls = self.run_mock(request, (*prefix, response))
+                    expected_calls = len(prefix) + 1
+                    self.assertEqual((result["llm_calls"], len(calls)), (expected_calls, expected_calls))
+                    self.assertEqual(result["session"].reason, CloseReason.TURN_FAILED)
+                    self.assertEqual(len(result["session"].history), max(0, len(prefix) - 1))
+                    self.assertEqual(result["diagnostic"], {
+                        "phase": phase, "role": role, "stage": stage,
+                        "error_type": error, "http_status": status,
+                    })
+                    self.assertNotIn("private test detail", repr(result))
+                    self.assertNotIn("api_key", repr(result))
 
     def test_autogen_callback_failure_does_not_reuse_task_specifier_http_status(self):
         request = {"request_id": "synthetic", "query": "Assess fixture coverage", "months": 4}
