@@ -29,6 +29,7 @@ def _fake_dialogue_result():
         "llm_calls": 3,
         "attempts": [],
         "diagnostic": None,
+        "turn_records": [{"valid": False, "role": "analyst", "sequence": 1, "status": "repeated"}],
     }
 
 
@@ -91,7 +92,7 @@ class PipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             result = run_pipeline(
                 {"request_id": "COMP", "query": "q", "career": None, "skills": [], "months": 4, "data_constraints": []},
-                config={"corpus_path": "data/documents.csv", "client": object(), "results_dir": td, "rejected_turns": 1},
+                config={"corpus_path": "data/documents.csv", "client": object(), "results_dir": td},
             )
             events = []
             with open(result["trace_path"], encoding="utf-8") as f:

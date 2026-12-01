@@ -231,13 +231,15 @@ def run_dialogue(request, task, evidence, *, config, client, min_pairs=1, budget
     phase = "bilateral"
     role = "coordinator"
     diagnostic = None
+    turn_records = []
     session = run_bilateral(
         reply, task=task, evidence=evidence, max_calls=budget.max_calls - budget.calls,
         max_seconds=remaining, max_pairs=config["max_pairs"], min_pairs=min_pairs, clock=time.monotonic,
+        turn_records=turn_records,
     )
     if budget.reason:
         session = SessionResult(budget.reason, session.pairs, session.calls, session.history)
-    result = {"task": task, "session": session, "llm_calls": budget.calls, "attempts": budget.attempts}
+    result = {"task": task, "session": session, "llm_calls": budget.calls, "attempts": budget.attempts, "turn_records": turn_records}
     if diagnostic is not None:
         result["diagnostic"] = diagnostic
     return result

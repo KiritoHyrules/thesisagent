@@ -90,6 +90,7 @@ def run_bilateral(
     reply: Callable[[Turn], str], *, task: Mapping, evidence: Mapping,
     max_calls: int, max_seconds: float, max_pairs: int = 3, min_pairs: int = 1,
     clock: Callable[[], float] = time.monotonic,
+    turn_records: list | None = None,
 ) -> SessionResult:
     """Run one session; the adapter must honor the deadline for in-flight calls."""
     if not 1 <= min_pairs <= max_pairs <= 3 or max_calls < 1 or not math.isfinite(max_seconds) or max_seconds <= 0:
@@ -113,28 +114,42 @@ def run_bilateral(
             return finish(CloseReason.CALL_LIMIT)
         close_only = pairs == max_pairs
         calls += 1
+        if turn_records is None:
+            turn_records = []
+        record = {"role": role, "sequence": calls, "valid": False, "status": "attempted"}
+        turn_records.append(record)
         try:
             raw = reply(Turn(role, task, evidence, tuple(history), remaining, retry, close_only, pairs >= min_pairs))
         except Exception:
+            record["status"] = "turn_failed"
             return finish(CloseReason.TURN_FAILED)
         if clock() >= deadline:
             return finish(CloseReason.TIME_LIMIT)
 
         if raw == DONE and role == "coordinator" and pairs >= min_pairs:
+            record["valid"] = True
+            record["status"] = "completed"
             history.append(Message(role, raw))
             return finish(CloseReason.LOCAL_CLOSE)
         text = raw.strip() if isinstance(raw, str) else ""
         signature = (role, " ".join(text.casefold().split()))
         if signature in seen:
+            record["status"] = "repeated"
             return finish(CloseReason.REPEATED_MESSAGE)
         if not _valid_message(role, text):
             if retried:
+                record["status"] = "invalid"
                 return finish(CloseReason.INVALID_FORMAT)
             retried = retry = True
+            record["status"] = "retried"
             continue
         if close_only:
+            record["valid"] = True
+            record["status"] = "pair_limit"
             return finish(CloseReason.PAIR_LIMIT)
         seen.add(signature)
+        record["valid"] = True
+        record["status"] = "completed"
         history.append(Message(role, text))
         retry = False
         if role == "analyst":
