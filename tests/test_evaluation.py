@@ -273,6 +273,216 @@ class BudgetAndRateLimiterTests(unittest.TestCase):
         self.assertNotIn("my-secret-token", metrics["errors"][0]["message"])
         json.dumps(metrics, allow_nan=False)
 
+    def test_shared_rate_limiter_enforces_5s_spacing_across_runs_and_arms_without_bleed(self) -> None:
+        engine = StubDataEngine()
+        cases = ev.load_cases(DEV_CASES_PATH, expected_split="dev")
+        dev01 = ev.case_to_request(next(c for c in cases if c["case_id"] == "DEV01"))
+
+        # 1. Explicit SharedRateLimiter across two sequential run_baseline calls (0.5s each):
+        # starts must be [0.0, 5.0] instead of resetting to [0.0] and [0.5].
+        seq_clock = FakeClock()
+        limiter = ev.SharedRateLimiter(clock=seq_clock, sleep_fn=seq_clock.sleep)
+        seq_starts: list[float] = []
+
+        def timed_llm(*a: Any, **kw: Any) -> dict[str, Any]:
+            seq_starts.append(seq_clock())
+            seq_clock.advance(0.5)
+            return {"content": json.dumps(_valid_proposal_payload(end_week=12))}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for idx in (1, 2):
+                res = ev.run_baseline(
+                    dev01,
+                    config={
+                        "data_engine": engine,
+                        "llm_caller": timed_llm,
+                        "results_dir": tmp,
+                        "baseline_passes": 1,
+                        "run_id": f"seq_{idx}",
+                        "rate_limiter": limiter,
+                        "rules": [],
+                        "research_lines": [],
+                    },
+                )
+                self.assertEqual(res["status"], "SUCCESS")
+                self.assertEqual(res["metrics"]["llm_calls"], 1)  # per-run call cap isolated
+        self.assertEqual(seq_starts, [0.0, 5.0])
+        self.assertEqual(limiter.call_timestamps, [0.0, 5.0])
+
+        # 2. Independent run_baseline calls (without rate_limiter) must NOT share pacing state
+        indep_starts: list[float] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for idx in (1, 2):
+                local_clock = FakeClock(start=0.0)
+
+                def indep_llm(*a: Any, _clk: FakeClock = local_clock, **kw: Any) -> dict[str, Any]:
+                    indep_starts.append(_clk())
+                    _clk.advance(0.5)
+                    return {"content": json.dumps(_valid_proposal_payload(end_week=12))}
+
+                res = ev.run_baseline(
+                    dev01,
+                    config={
+                        "data_engine": engine,
+                        "llm_caller": indep_llm,
+                        "results_dir": tmp,
+                        "baseline_passes": 1,
+                        "run_id": f"indep_{idx}",
+                        "clock": local_clock,
+                        "sleep_fn": local_clock.sleep,
+                        "rules": [],
+                        "research_lines": [],
+                    },
+                )
+                self.assertEqual(res["status"], "SUCCESS")
+                self.assertEqual(local_clock.sleeps, [])
+        self.assertEqual(indep_starts, [0.0, 0.0])
+
+        # 3. run_ab_evaluation creates a batch-scoped SharedRateLimiter automatically (no manual limiter needed)
+        # and enforces >=5s spacing across Arm A, Arm B (external and limiter-aware), and consecutive cases.
+        batch_clock = FakeClock()
+        all_batch_starts: list[tuple[str, float]] = []
+
+        def batch_llm(messages: list[dict[str, str]], **kw: Any) -> dict[str, Any]:
+            all_batch_starts.append(("A", batch_clock()))
+            batch_clock.advance(0.5)
+            return {
+                "content": json.dumps(
+                    _valid_proposal_payload(
+                        ref_ids=["D0001"],
+                        end_week=10,
+                        methodology="Modelo ligero en CPU, descartando deep learning.",
+                        data_requirements="Datos públicos abiertos y anonimizados.",
+                    )
+                )
+            }
+
+        def external_arm_b(request: dict[str, Any], *, config: dict[str, Any] | None = None) -> dict[str, Any]:
+            all_batch_starts.append(("B", batch_clock()))
+            batch_clock.advance(0.5)
+            run_id = (config or {})["run_id"]
+            trace_path = Path((config or {})["results_dir"]) / f"{run_id}.trace.jsonl"
+            ev._write_trace_jsonl(
+                trace_path,
+                [
+                    {"event_type": "camel.turn", "valid": True, "semantic_role_flip": False},
+                    {"event_type": "validation.initial", "findings": []},
+                    {"event_type": "validation.final", "findings": []},
+                    {"event_type": "run.end", "status": "SUCCESS"},
+                ],
+            )
+            return {
+                "run_id": run_id,
+                "request_id": request["request_id"],
+                "status": "SUCCESS",
+                "task": ev.build_task_spec(request),
+                "evidence": {
+                    "documents": engine._docs,
+                    "statistics": {},
+                    "research_lines": [],
+                    "grounding_hints": [],
+                    "corpus_version": engine.corpus_version,
+                },
+                "draft": _valid_proposal_payload(
+                    ref_ids=["D0001"],
+                    end_week=10,
+                    methodology="Modelo ligero en CPU.",
+                    data_requirements="Datos públicos abiertos y anonimizados.",
+                )["draft"],
+                "validation": {"status": "PASS", "findings": [], "checks": {}},
+                "report": "# Informe\n- [D0001] Ref\n",
+                "metrics": {
+                    "elapsed_s": 0.5,
+                    "llm_calls": 1,
+                    "tokens_reported": None,
+                    "sessions": 1,
+                    "retries": 0,
+                    "api_errors": 0,
+                    "close_reason": "completed",
+                },
+                "limitations": ["Asistencia preliminar; requiere revisión de asesor."],
+                "trace_path": str(trace_path),
+            }
+
+        two_cases = [c for c in cases if c["case_id"] in {"DEV01", "DEV03"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            ab = ev.run_ab_evaluation(
+                two_cases,
+                baseline_runner=ev.run_baseline,
+                multiagent_runner=external_arm_b,
+                config={
+                    "data_engine": engine,
+                    "llm_caller": batch_llm,
+                    "results_dir": tmp,
+                    "baseline_passes": 2,
+                    "clock": batch_clock,
+                    "sleep_fn": batch_clock.sleep,
+                    "rules": [],
+                    "research_lines": [],
+                },
+            )
+        self.assertEqual(len(ab["pairs"]), 2)
+        timestamps = [ts for _, ts in all_batch_starts]
+        self.assertEqual(len(timestamps), 6)  # 2 cases x (2 A passes + 1 B call)
+        for prev_t, curr_t in zip(timestamps, timestamps[1:]):
+            self.assertGreaterEqual(curr_t - prev_t, 5.0, f"Spacing violated in {all_batch_starts}")
+
+        # 4. Limiter-aware Arm B sharing config["rate_limiter"] must not double-sleep
+        aware_clock = FakeClock()
+        aware_starts: list[float] = []
+
+        def aware_arm_b(request: dict[str, Any], *, config: dict[str, Any] | None = None) -> dict[str, Any]:
+            shared = (config or {})["rate_limiter"]
+            tracker_b = ev.BudgetTracker(clock=aware_clock, sleep_fn=aware_clock.sleep, rate_limiter=shared)
+            tracker_b.acquire_call_slot()
+            aware_starts.append(aware_clock())
+            aware_clock.advance(0.5)
+            run_id = (config or {})["run_id"]
+            trace_path = Path((config or {})["results_dir"]) / f"{run_id}.trace.jsonl"
+            ev._write_trace_jsonl(trace_path, [{"event_type": "run.end", "status": "SUCCESS"}])
+            return {
+                "run_id": run_id,
+                "request_id": request["request_id"],
+                "status": "SUCCESS",
+                "task": ev.build_task_spec(request),
+                "evidence": {
+                    "documents": engine._docs,
+                    "statistics": {},
+                    "research_lines": [],
+                    "grounding_hints": [],
+                    "corpus_version": engine.corpus_version,
+                },
+                "draft": _valid_proposal_payload(ref_ids=["D0001"], end_week=10)["draft"],
+                "validation": {"status": "PASS", "findings": [], "checks": {}},
+                "report": "# Informe\n- [D0001] Ref\n",
+                "metrics": tracker_b.to_metrics(sessions=1, close_reason="completed"),
+                "limitations": ["Asistencia preliminar; requiere revisión de asesor."],
+                "trace_path": str(trace_path),
+            }
+
+        def aware_a_llm(*a: Any, **kw: Any) -> dict[str, Any]:
+            aware_starts.append(aware_clock())
+            aware_clock.advance(0.5)
+            return {"content": json.dumps(_valid_proposal_payload(ref_ids=["D0001"], end_week=10))}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ev.run_ab_evaluation(
+                [two_cases[0]],
+                baseline_runner=ev.run_baseline,
+                multiagent_runner=aware_arm_b,
+                config={
+                    "data_engine": engine,
+                    "llm_caller": aware_a_llm,
+                    "results_dir": tmp,
+                    "baseline_passes": 1,
+                    "clock": aware_clock,
+                    "sleep_fn": aware_clock.sleep,
+                    "rules": [],
+                    "research_lines": [],
+                },
+            )
+        self.assertEqual(aware_starts, [0.0, 5.0])
+
 
 class BaselineExecutorTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -852,9 +1062,208 @@ class PostHocValidatorAndV01IntegrationTests(unittest.TestCase):
             },
         }
         with patch.object(validation_module, "validate_proposal", return_value=sentinel) as mocked:
-            res_v01 = ev.post_hoc_validate(draft, task, evidence, [], data_engine=StubDataEngine())
+            with patch.object(
+                ev, "_fallback_validate_proposal", side_effect=AssertionError("Fallback must not run when V01 is available")
+            ):
+                res_v01 = ev.post_hoc_validate(draft, task, evidence, [], data_engine=StubDataEngine())
             mocked.assert_called_once()
             self.assertEqual(res_v01["status"], "PASS")
+
+    def test_run_baseline_and_extract_auto_scores_delegate_to_v01_validate_proposal(self) -> None:
+        engine = StubDataEngine()
+        clock = FakeClock()
+        dev01 = ev.case_to_request(ev.load_cases(DEV_CASES_PATH)[0])
+        v01_sentinel = {
+            "status": "PASS",
+            "findings": [],
+            "checks": {
+                "refs_valid": True,
+                "required_fields_valid": True,
+                "plan_within_months": True,
+                "data_access_declared": True,
+                "evidence_non_empty": True,
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch.object(validation_module, "validate_proposal", return_value=v01_sentinel) as mocked_v01,
+                patch.object(
+                    ev,
+                    "_fallback_validate_proposal",
+                    side_effect=AssertionError("Fallback must not run when V01 is implemented"),
+                ),
+            ):
+                res = ev.run_baseline(
+                    dev01,
+                    config={
+                        "data_engine": engine,
+                        "llm_caller": lambda *a, **kw: {"content": json.dumps(_valid_proposal_payload(end_week=12))},
+                        "results_dir": tmp,
+                        "baseline_passes": 1,
+                        "clock": clock,
+                        "sleep_fn": clock.sleep,
+                        "rules": [],
+                        "research_lines": [],
+                    },
+                )
+                rows, ph_val = ev.extract_auto_score_rows(
+                    res,
+                    case_id="DEV01",
+                    system="A",
+                    repeat_id=1,
+                    category="normal",
+                    rules=[],
+                    data_engine=engine,
+                )
+            self.assertGreaterEqual(mocked_v01.call_count, 2)
+            self.assertEqual(res["status"], "SUCCESS")
+            self.assertEqual(ph_val["status"], "PASS")
+            self.assertTrue(any(r["metric"] == "task_success" and r["value"] == "1" for r in rows))
+
+    def test_post_hoc_v01_corrected_blocks_unauthorized_private_data_even_with_public_limitations(self) -> None:
+        # Matches V01 fix 51e3810: private/unauthorized data in data_requirements stays CRITICAL
+        # even if limitations mention public datasets, while negated deep learning does not false-trigger.
+        dev03 = ev.case_to_request(next(c for c in ev.load_cases(DEV_CASES_PATH) if c["case_id"] == "DEV03"))
+        task = ev.build_task_spec(dev03)
+        evidence = {"documents": StubDataEngine()._docs}
+
+        unauthorized_draft = _valid_proposal_payload(
+            ref_ids=["D0002"],
+            end_week=10,
+            methodology="Clasificador ligero en CPU, descartando deep learning desde cero.",
+            data_requirements="Historiales privados de clientes de un banco local sin permiso.",
+            limitations=[
+                "Asistencia preliminar; requiere revisión de asesor. Como opción futura se mencionan datos públicos."
+            ],
+        )["draft"]
+        res_unauth = ev.post_hoc_validate(unauthorized_draft, task, evidence, [], data_engine=StubDataEngine())
+        self.assertEqual(res_unauth["status"], "REVISE")
+        self.assertFalse(res_unauth["checks"]["data_access_declared"])
+        self.assertTrue(
+            any(f["code"] == "DATA_ACCESS_UNKNOWN" and f["severity"] == "CRITICAL" for f in res_unauth["findings"])
+        )
+        # Negated "descartando deep learning" must NOT trigger METHOD_MISMATCH
+        self.assertFalse(any(f["code"] == "METHOD_MISMATCH" for f in res_unauth["findings"]))
+
+        reformulated_draft = _valid_proposal_payload(
+            ref_ids=["D0002"],
+            end_week=10,
+            methodology="Regresión logística ligera en CPU, descartando redes neuronales profundas.",
+            data_requirements="Dataset público abierto y anonimizado de fraude; no se asume acceso a datos privados.",
+        )["draft"]
+        res_ok = ev.post_hoc_validate(reformulated_draft, task, evidence, [], data_engine=StubDataEngine())
+        self.assertEqual(res_ok["status"], "PASS")
+        self.assertTrue(res_ok["checks"]["data_access_declared"])
+        self.assertTrue(
+            any(f["code"] == "DATA_ACCESS_UNKNOWN" and f["severity"] == "WARNING" for f in res_ok["findings"])
+        )
+        self.assertFalse(any(f["severity"] == "CRITICAL" for f in res_ok["findings"]))
+
+    def test_reproducible_dev_baseline_run_on_real_corpus_and_dev_case(self) -> None:
+        corpus_path = ROOT / "data" / "documents.csv"
+        lines_path = ROOT / "data" / "research_lines.csv"
+        dev01 = next(c for c in ev.load_cases(DEV_CASES_PATH, expected_split="dev") if c["case_id"] == "DEV01")
+
+        # Prefer real DataEngine when sklearn is installed; otherwise use a deterministic lexical engine
+        # backed directly by the real frozen data/documents.csv snapshot (119 real hex document IDs).
+        try:
+            from src.data_engine import DataEngine
+
+            engine: Any = DataEngine(str(corpus_path))
+        except Exception:
+            corpus_index, corpus_ver = ev.load_corpus_index(corpus_path)
+
+            class RealCorpusLexicalEngine:
+                corpus_version = corpus_ver
+
+                def retrieve(self, query: str, k: int = 5) -> list[dict[str, Any]]:
+                    q_tokens = {tok for tok in ev._normalize_text(query).split() if len(tok) > 2}
+                    scored: list[tuple[float, str, dict[str, str]]] = []
+                    for doc_id, row in corpus_index.items():
+                        text = ev._normalize_text(f"{row.get('title', '')} {row.get('abstract', '')} {row.get('keywords', '')}")
+                        overlap = len(q_tokens & set(text.split()))
+                        if overlap > 0:
+                            scored.append((round(overlap / float(max(1, len(q_tokens))), 6), doc_id, row))
+                    scored.sort(key=lambda item: (-item[0], item[1]))
+                    return [
+                        {
+                            "document_id": row["document_id"],
+                            "title": row["title"],
+                            "year": int(row["year"]) if row.get("year", "").isdigit() else None,
+                            "abstract": row.get("abstract", ""),
+                            "url": row["url"],
+                            "score": score,
+                        }
+                        for score, _, row in scored[:k]
+                    ]
+
+                def corpus_stats(self) -> dict[str, Any]:
+                    return {"total_documents": len(corpus_index), "corpus_version": corpus_ver}
+
+                def topic_stats(self, query: str) -> dict[str, Any]:
+                    return {"query": query, "matched": len(self.retrieve(query, k=5)), "denominator": len(corpus_index)}
+
+                def get_document(self, document_id: str) -> dict[str, Any] | None:
+                    return corpus_index.get(document_id)
+
+            engine = RealCorpusLexicalEngine()
+
+        def deterministic_dev_llm(messages: list[dict[str, str]], **kw: Any) -> dict[str, Any]:
+            payload = json.loads(messages[1]["content"])
+            ev_ids = [d["document_id"] for d in payload["evidence_documents"][:2]]
+            end_week = 18 if payload["pass"] == 1 else 14
+            return {
+                "content": json.dumps(_valid_proposal_payload(ref_ids=ev_ids, end_week=end_week)),
+                "usage": {"prompt_tokens": 140, "completion_tokens": 90, "total_tokens": 230},
+            }
+
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            outputs: list[tuple[dict[str, Any], str, str]] = []
+            for tmp_dir in (tmp1, tmp2):
+                clk = FakeClock(start=0.0)
+                res = ev.run_baseline(
+                    ev.case_to_request(dev01),
+                    config={
+                        "data_engine": engine,
+                        "llm_caller": deterministic_dev_llm,
+                        "lines_path": str(lines_path),
+                        "rules": [],
+                        "results_dir": tmp_dir,
+                        "run_id": "dev01_repro_baseline",
+                        "baseline_passes": 2,
+                        "clock": clk,
+                        "sleep_fn": clk.sleep,
+                    },
+                )
+                json_path = ev.save_run_result(res, Path(tmp_dir) / "dev01_repro_baseline.result.json")
+                trace_text = Path(res["trace_path"]).read_text(encoding="utf-8")
+                outputs.append((res, json_path.read_text(encoding="utf-8"), trace_text))
+
+            res1, json1, trace1 = outputs[0]
+            res2, json2, trace2 = outputs[1]
+            self.assertEqual(res1["status"], "SUCCESS")
+            self.assertEqual(res1["validation"]["status"], "PASS")
+            self.assertTrue(res1["evidence"]["documents"])
+            self.assertTrue(res1["evidence"]["research_lines"])
+            # Byte-for-byte reproducible trace & normalized RunResult across repeated runs
+            self.assertEqual(trace1, trace2)
+            norm1 = {k: v for k, v in res1.items() if k != "trace_path"}
+            norm2 = {k: v for k, v in res2.items() if k != "trace_path"}
+            self.assertEqual(norm1, norm2)
+            self.assertEqual(json.loads(json1)["report"], json.loads(json2)["report"])
+            # Real hex document_id integrity check (and forged hex ID rejection)
+            self.assertTrue(ev.verify_report_integrity(res1["report"], res1["draft"], res1["evidence"])["valid"])
+            self.assertFalse(
+                ev.verify_report_integrity(
+                    res1["report"] + "\n- [D9999deadbeef1234] Inventado\n", res1["draft"], res1["evidence"]
+                )["valid"]
+            )
+            rows, _ = ev.extract_auto_score_rows(
+                res1, case_id="DEV01", system="A", repeat_id=1, category="normal", rules=[], data_engine=engine
+            )
+            scores_csv = Path(tmp1) / "scores_dev01.csv"
+            ev.write_scores_csv(scores_csv, rows)
+            self.assertNotIn("NaN", scores_csv.read_text(encoding="utf-8"))
 
     def test_corpus_cross_check_catches_forged_evidence_doc_id(self) -> None:
         draft = _valid_proposal_payload(ref_ids=["D8888"])["draft"]
@@ -950,6 +1359,68 @@ class BlindMaskingAndRubricTests(unittest.TestCase):
         self.assertEqual({t["value"] for t in totals}, {"7", ""})
         na_total = next(t for t in totals if t["value"] == "")
         self.assertTrue(na_total["reason"].startswith("N/A:"))
+        self.assertIn("0/4 criteria rated", na_total["reason"])
+
+    def test_rubric_explicit_denominators_when_ratings_missing(self) -> None:
+        key_map = {
+            "BLIND_001": {"case_id": "DEV01", "system": "A", "repeat_id": 1, "category": "normal"},
+            "BLIND_002": {"case_id": "DEV02", "system": "A", "repeat_id": 1, "category": "ambiguous"},
+            "BLIND_003": {"case_id": "DEV03", "system": "B", "repeat_id": 1, "category": "restricted"},
+        }
+        ratings_i2 = [
+            {
+                "blind_id": "BLIND_001", "evaluator": "I2",
+                "question_objective": 2, "method_data": 2, "method_evaluation": 1, "feasibility_schedule": 2,
+                "notes": "completo",
+            },
+            {
+                "blind_id": "BLIND_002", "evaluator": "I2",
+                "question_objective": 2, "method_data": 1, "method_evaluation": None, "feasibility_schedule": 2,
+                "notes": "faltó evaluar métricas",
+            },
+            {
+                "blind_id": "BLIND_003", "evaluator": "I2",
+                "question_objective": 1, "method_data": 1, "method_evaluation": 1, "feasibility_schedule": 1,
+                "notes": "solo I2 calificó",
+            },
+        ]
+        ratings_i3 = [
+            {
+                "blind_id": "BLIND_001", "evaluator": "I3",
+                "question_objective": 2, "method_data": 1, "method_evaluation": 1, "feasibility_schedule": 2,
+                "notes": "completo",
+            },
+            {
+                "blind_id": "BLIND_002", "evaluator": "I3",
+                "question_objective": None, "method_data": None, "method_evaluation": None, "feasibility_schedule": None,
+                "notes": "selected=null",
+            },
+        ]
+
+        rows = ev.unblind_rubric_ratings(ratings_i2, key_map)
+        partial_total = next(
+            r for r in rows if r["case_id"] == "DEV02" and r["metric"] == "coherence_total"
+        )
+        self.assertEqual(partial_total["value"], "")
+        self.assertTrue(partial_total["reason"].startswith("N/A:"))
+        self.assertIn("3/4 criteria rated", partial_total["reason"])
+        self.assertIn("missing=method_evaluation", partial_total["reason"])
+
+        complete_total = next(
+            r for r in rows if r["case_id"] == "DEV01" and r["metric"] == "coherence_total"
+        )
+        self.assertEqual(complete_total["value"], "7")
+        self.assertIn("4/4 criteria rated", complete_total["reason"])
+
+        agreement = ev.compute_inter_rater_agreement(ratings_i2, ratings_i3)
+        for criterion in ev.RUBRIC_CRITERIA:
+            entry = agreement[criterion]
+            self.assertEqual(entry["n_compared"], 1)
+            self.assertEqual(entry["n_common_items"], 2)
+            self.assertEqual(entry["n_total_items"], 3)
+            self.assertEqual(entry["n_missing"], 2)
+            self.assertEqual(entry["n_unmatched_ids"], 1)
+            self.assertEqual(entry["denominator"], "1/3")
 
 
 class TraceMetricsScoresAndABProtocolTests(unittest.TestCase):

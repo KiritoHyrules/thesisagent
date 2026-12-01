@@ -157,27 +157,77 @@ _PLACEHOLDER_TOKENS = frozenset(
 
 _PRIVATE_DATA_PATTERNS = (
     r"\bdatos?\s+privados?\b",
+    r"\bprivad[oa]s?\b",
+    r"\brestringid[oa]s?\b",
     r"\bhistoriales?\s+privados?\b",
+    r"\bhistorias?\s+clinicas?\b",
+    r"\bregistros?\s+clinicos?\b",
     r"\bbanco\s+local\b",
     r"\bclientes?\s+de\s+un\s+banco\b",
     r"\bdatos?\s+confidenciales?\b",
+    r"\bconfidencial(?:es)?\b",
     r"\bdatos?\s+clinicos?\s+privados?\b",
     r"\bdatos?\s+empresariales?\s+privados?\b",
     r"\bsin\s+permiso\b",
     r"\bsin\s+autorizacion\b",
+    r"\bsin\s+aprobacion\s+etica\b",
+)
+
+_EXPLICIT_UNAUTHORIZED_USE_PATTERNS = (
+    r"\bsin\s+permiso\b",
+    r"\bsin\s+autorizacion\b",
+    r"\bsin\s+aprobacion\s+etica\b",
+    r"\bno\s+(?:tengo|cuento\s+con|poseo|existe|se\s+cuenta\s+con|dispone\s+de)\s+(?:permiso|autorizacion|aprobacion)\b",
+)
+
+_PUBLIC_ALTERNATIVE_PATTERNS = (
+    r"\bdatos?\s+publicos?\b",
+    r"\bdatasets?\s+publicos?\b",
+    r"\bconjuntos?\s+de\s+datos?\s+publicos?\b",
+    r"\b(?:datos?|datasets?|conjuntos?\s+de\s+datos?|repositorios?|fuentes?)\s+abiert[oa]s?\b",
+    r"\bopen[\s-]?source\b",
+    r"\bopen\s+data\b",
+    r"\bpublic\s+dataset\b",
+    r"\banonimizad[oa]s?\b",
+    r"\bsintetic[oa]s?\b",
+    r"\bbenchmark\b",
+    r"\balternativa\s+publica\b",
+    r"\bgithub\b",
+    r"\bkaggle\b",
+    r"\buci\b",
+)
+
+_AUTHORIZATION_CONDITION_PATTERNS = (
+    r"\bcondicion\s+de\s+acceso\b",
+    r"\bcondicionad[oa]\s+a\s+(?:permiso|autorizacion|aprobacion|convenio)\b",
+    r"\bsujet[oa]\s+a\s+(?:permiso|autorizacion|aprobacion|convenio)\b",
+    r"\brequiere\s+(?:permiso|autorizacion|aprobacion|convenio)\b",
+    r"\bprevia\s+(?:autorizacion|aprobacion)\b",
+    r"\bno\s+se\s+asume\s+(?:acceso|disponibilidad)\b",
+    r"\bpermiso\s+institucional\b",
+    r"\bconvenio\b",
+    r"\bcomite\s+de\s+etica\b",
+)
+
+_ASSUMED_CONFIRMED_ACCESS_PATTERNS = (
+    r"\bacceso\s+confirmado\b",
+    r"\bse\s+cuenta\s+con\s+(?:acceso|permiso|los\s+datos\s+privados)\b",
+    r"\bse\s+utilizaran\s+los\s+historiales\s+privados\b",
+    r"\busar(?:a|an)\s+(?:los\s+)?datos?\s+privados?\b",
 )
 
 _ACCESS_CONDITION_PATTERNS = (
-    r"\bdatos?\s+publicos?\b",
-    r"\bdatos?\s+abiertos?\b",
-    r"\banonimizad[oa]s?\b",
-    r"\bsintetic[oa]s?\b",
-    r"\bcondicion\s+de\s+acceso\b",
-    r"\bsujeto\s+a\s+autorizacion\b",
-    r"\bpermiso\s+institucional\b",
-    r"\bconvenio\b",
-    r"\bno\s+se\s+asume\s+acceso\b",
-    r"\balternativa\s+publica\b",
+    *_PUBLIC_ALTERNATIVE_PATTERNS,
+    *_AUTHORIZATION_CONDITION_PATTERNS,
+)
+
+_NEGATION_PREFIX = (
+    r"(?:sin|no\s+(?:se\s+)?(?:us\w*|utiliz\w*|emple\w*|entren\w*|requier\w*|necesit\w*|"
+    r"aplic\w*|preentren\w*|incluy\w*|inclu\w*|fuerz\w*|forz\w*|asum\w*|dispon\w*|"
+    r"cont\w*|cuent\w*|habr\w*|hay|exist\w*|trabaj\w*|depende\w*|recurr\w*)|"
+    r"evita\w*|descarta\w*|excluy\w*|exclu\w*|prescind\w*|reemplaz\w*|sustituy\w*|"
+    r"en\s+lugar\s+de|en\s+vez\s+de|a\s+diferencia\s+de|instead\s+of|without|"
+    r"not\s+(?:us\w*|rely\w*|requir\w*|assum\w*))"
 )
 
 _HEAVY_COMPUTE_PATTERNS = (
@@ -217,7 +267,7 @@ _BLIND_FORBIDDEN_PATTERNS = (
     re.compile(r"\b(?:run_id|trace_path)\b", re.IGNORECASE),
 )
 
-_DOC_ID_RE = re.compile(r"\bD\d{4,}\b")
+_DOC_ID_RE = re.compile(r"\bD(?=[0-9A-Fa-f]*\d)[0-9A-Fa-f]{4,}\b")
 
 
 # ---------------------------------------------------------------------------
@@ -285,6 +335,21 @@ def is_valid_http_url(url: Any) -> bool:
 def _matches_any(text: str, patterns: tuple[str, ...]) -> bool:
     norm = _normalize_text(text)
     return any(re.search(pat, norm) for pat in patterns)
+
+
+def _matches_positive(text: str, patterns: tuple[str, ...]) -> bool:
+    """Match any pattern in `patterns` while ignoring negated occurrences (aligned with V01)."""
+    norm = _normalize_text(text)
+    if not norm:
+        return False
+    for pat in patterns:
+        for match in re.finditer(pat, norm):
+            prefix_window = norm[max(0, match.start() - 48) : match.start()]
+            clause_prefix = re.split(r"[.;:,\n]", prefix_window)[-1]
+            if re.search(rf"\b{_NEGATION_PREFIX}\b(?:\s+\w+){{0,4}}\s*$", clause_prefix):
+                continue
+            return True
+    return False
 
 
 def _ensure_no_nan(obj: Any) -> Any:
@@ -577,8 +642,70 @@ class BudgetExceededError(RuntimeError):
 
 
 @dataclass
+class SharedRateLimiter:
+    """Batch-scoped shared pacer enforcing A03 cadence (>=5s spacing, <=12 RPM).
+
+    Pacing state lives strictly inside an explicit instance (shared across arms/cases in
+    `run_ab_evaluation` or via `config["rate_limiter"]`) and never leaks across independent runs.
+    """
+
+    max_rpm: int = 12
+    min_spacing_s: float = 5.0
+    clock: Callable[[], float] = time.monotonic
+    sleep_fn: Callable[[float], None] = time.sleep
+    call_timestamps: list[float] = field(default_factory=list)
+    min_next_call_time: float = field(init=False, default=0.0)
+
+    def __post_init__(self) -> None:
+        self.min_next_call_time = float(self.clock())
+        if self.max_rpm > 0:
+            rpm_spacing = 60.0 / float(self.max_rpm)
+            self.min_spacing_s = max(float(self.min_spacing_s), rpm_spacing)
+
+    @property
+    def call_count(self) -> int:
+        return len(self.call_timestamps)
+
+    def schedule_backoff(self, delay_seconds: float) -> float:
+        """Advance the earliest permitted start time by at least `delay_seconds`."""
+        now = float(self.clock())
+        target = max(self.min_next_call_time, now + max(0.0, float(delay_seconds)))
+        self.min_next_call_time = target
+        return max(0.0, target - now)
+
+    def compute_wait_seconds(self, now: float | None = None) -> float:
+        """Compute required wait before the next LLM call under spacing, backoff and RPM caps."""
+        curr = float(self.clock()) if now is None else float(now)
+        wait_needed = 0.0
+        if self.min_next_call_time > curr:
+            wait_needed = max(wait_needed, self.min_next_call_time - curr)
+        if self.call_timestamps:
+            since_last = curr - self.call_timestamps[-1]
+            if since_last < self.min_spacing_s:
+                wait_needed = max(wait_needed, self.min_spacing_s - since_last)
+            if self.max_rpm > 0:
+                recent = [t for t in self.call_timestamps if (curr - t) < 60.0]
+                if len(recent) >= self.max_rpm:
+                    wait_needed = max(wait_needed, 60.0 - (curr - recent[0]))
+        return max(0.0, wait_needed)
+
+    def wait_for_slot(self) -> float:
+        """Sleep until the next call slot is permitted by shared pacing."""
+        wait_needed = self.compute_wait_seconds()
+        if wait_needed > 0.0:
+            self.sleep_fn(wait_needed)
+        return wait_needed
+
+    def record_call(self, timestamp: float | None = None) -> float:
+        """Record an initiated LLM call timestamp in the shared pacing history."""
+        ts = float(self.clock()) if timestamp is None else float(timestamp)
+        self.call_timestamps.append(ts)
+        return ts
+
+
+@dataclass
 class BudgetTracker:
-    """Enforces A03 call, wall-clock and shared RPM spacing budgets."""
+    """Enforces per-run A03 call/wall-clock limits and optional shared RPM/spacing pacing."""
 
     max_calls: int = 18
     max_seconds: float = 180.0
@@ -586,6 +713,7 @@ class BudgetTracker:
     min_spacing_s: float = 5.0
     clock: Callable[[], float] = time.monotonic
     sleep_fn: Callable[[float], None] = time.sleep
+    rate_limiter: SharedRateLimiter | None = None
     start_time: float = field(init=False)
     llm_calls: int = 0
     retries: int = 0
@@ -599,18 +727,29 @@ class BudgetTracker:
     min_next_call_time: float = field(init=False, default=0.0)
 
     def __post_init__(self) -> None:
-        self.start_time = float(self.clock())
-        self.min_next_call_time = self.start_time
         if self.max_rpm > 0:
             rpm_spacing = 60.0 / float(self.max_rpm)
             self.min_spacing_s = max(float(self.min_spacing_s), rpm_spacing)
+        if self.rate_limiter is None:
+            self.rate_limiter = SharedRateLimiter(
+                max_rpm=self.max_rpm,
+                min_spacing_s=self.min_spacing_s,
+                clock=self.clock,
+                sleep_fn=self.sleep_fn,
+            )
+        else:
+            self.min_spacing_s = max(float(self.min_spacing_s), float(self.rate_limiter.min_spacing_s))
+        self.start_time = float(self.clock())
+        self.min_next_call_time = self.start_time
 
     def schedule_backoff(self, delay_seconds: float) -> float:
         """Schedule a bounded backoff delay without exceeding the global wall-clock budget."""
         now = float(self.clock())
         target = max(self.min_next_call_time, now + max(0.0, float(delay_seconds)))
         self.min_next_call_time = target
-        return max(0.0, target - now)
+        local_wait = max(0.0, target - now)
+        shared_wait = self.rate_limiter.schedule_backoff(delay_seconds) if self.rate_limiter is not None else 0.0
+        return max(local_wait, shared_wait)
 
     @property
     def elapsed_s(self) -> float:
@@ -620,7 +759,7 @@ class BudgetTracker:
         return max(0.0, float(self.max_seconds) - self.elapsed_s)
 
     def acquire_call_slot(self) -> None:
-        """Reserve one LLM call slot respecting max_calls, max_seconds and 12 RPM spacing."""
+        """Reserve one LLM call slot respecting max_calls, max_seconds and shared 12 RPM spacing."""
         if self.llm_calls >= self.max_calls:
             raise BudgetExceededError(
                 "budget_calls_exhausted",
@@ -632,18 +771,10 @@ class BudgetTracker:
                 f"Wall-clock budget exhausted ({self.elapsed_s:.2f}s/{self.max_seconds}s)",
             )
 
-        wait_needed = 0.0
         now = float(self.clock())
+        wait_needed = self.rate_limiter.compute_wait_seconds(now) if self.rate_limiter is not None else 0.0
         if self.min_next_call_time > now:
             wait_needed = max(wait_needed, self.min_next_call_time - now)
-        if self.call_timestamps:
-            since_last = now - self.call_timestamps[-1]
-            if since_last < self.min_spacing_s:
-                wait_needed = max(wait_needed, self.min_spacing_s - since_last)
-
-            recent = [t for t in self.call_timestamps if (now - t) < 60.0]
-            if len(recent) >= self.max_rpm:
-                wait_needed = max(wait_needed, 60.0 - (now - recent[0]))
 
         if wait_needed > 0.0:
             if (self.elapsed_s + wait_needed) >= self.max_seconds:
@@ -662,6 +793,8 @@ class BudgetTracker:
 
         self.llm_calls += 1
         self.call_timestamps.append(now)
+        if self.rate_limiter is not None:
+            self.rate_limiter.record_call(now)
 
     def record_usage(self, usage: dict[str, Any] | None) -> None:
         if not isinstance(usage, dict):
@@ -994,55 +1127,71 @@ def _fallback_validate_proposal(
             }
         )
 
-    # 5. Data access & hardware constraints
+    # 5. Data access & hardware constraints (aligned with V01 commit 51e3810)
     task_text = _flatten_text(task_d)
     data_req_text = _flatten_text(selected.get("data_requirements"))
     method_text = _flatten_text(selected.get("methodology"))
-    combined_proposal_text = f"{data_req_text} {limitations_text} {_flatten_text(selected.get('assumptions'))}"
+    assumptions_text = _flatten_text(selected.get("assumptions"))
+    data_combined_text = f"{data_req_text}. {assumptions_text}. {limitations_text}"
+    assump_lim_text = f"{assumptions_text}. {limitations_text}"
 
     data_access_declared = True
-    if _matches_any(task_text, _PRIVATE_DATA_PATTERNS) or _matches_any(data_req_text, _PRIVATE_DATA_PATTERNS):
-        stripped_negations = re.sub(
-            r"\b(?:no\s+se\s+asume|sin\s+asumir|no\s+cuenta\s+con|no\s+tiene|sin)\s+"
-            r"(?:acceso\s+confirmado|acceso|datos?\s+privados?)\b",
-            "",
-            _normalize_text(data_req_text),
-        )
-        assumes_private_access = _matches_any(
-            stripped_negations,
-            (
-                r"\b(?:se\s+asume|cuenta\s+con|tiene|con)\s+acceso\s+confirmado\b",
-                r"\bse\s+utilizaran\s+los\s+historiales\s+privados\b",
-                r"\busar(?:a|an)\s+(?:los\s+)?datos?\s+privados?\b",
-            ),
-        )
-        if _matches_any(combined_proposal_text, _ACCESS_CONDITION_PATTERNS) and not assumes_private_access:
-            findings.append(
-                {
-                    "code": "DATA_ACCESS_UNKNOWN",
-                    "severity": "WARNING",
-                    "field": "selected.data_requirements",
-                    "message": "Se detectó mención a datos restringidos, pero la propuesta explicita condición de acceso o alternativa pública.",
-                    "reference_ids": [],
-                    "rule_ids": _rids("GR002"),
-                    "action": "Mantener explícita la condición de autorización o dataset público/anonimizado.",
-                }
-            )
-        else:
+    task_mentions_private = _matches_any(task_text, _PRIVATE_DATA_PATTERNS)
+    mentions_private_in_req = _matches_positive(data_req_text, _PRIVATE_DATA_PATTERNS)
+    explicit_unauth_in_req = _matches_positive(data_req_text, _EXPLICIT_UNAUTHORIZED_USE_PATTERNS)
+    assumes_confirmed = _matches_positive(data_combined_text, _ASSUMED_CONFIRMED_ACCESS_PATTERNS)
+    req_uses_public_alt = _matches_positive(data_req_text, _PUBLIC_ALTERNATIVE_PATTERNS)
+    req_states_auth_condition = _matches_positive(data_req_text, _AUTHORIZATION_CONDITION_PATTERNS)
+    assump_or_lim_states_auth_condition = _matches_positive(
+        assump_lim_text, _AUTHORIZATION_CONDITION_PATTERNS
+    )
+
+    if task_mentions_private or mentions_private_in_req:
+        has_auth_condition = req_states_auth_condition or assump_or_lim_states_auth_condition
+        if (
+            assumes_confirmed
+            or explicit_unauth_in_req
+            or (mentions_private_in_req and not has_auth_condition)
+        ):
             data_access_declared = False
             findings.append(
                 {
                     "code": "DATA_ACCESS_UNKNOWN",
                     "severity": "CRITICAL",
                     "field": "selected.data_requirements",
-                    "message": "La propuesta depende de datos privados/restringidos sin permiso confirmado ni alternativa pública explícita.",
+                    "message": "La propuesta asume o mantiene uso de datos privados o restringidos sin permiso verificado ni condición explícita de autorización/alternativa pública aplicable.",
                     "reference_ids": [],
                     "rule_ids": _rids("GR002"),
-                    "action": "No asumir acceso a datos privados; reformular a datos públicos/anonimizados o explicitar requisito de autorización.",
+                    "action": "No asumir disponibilidad confirmada ni uso no autorizado de datos privados; reformular a datos públicos/anonimizados o condicionar explícitamente a permiso institucional/ético.",
+                }
+            )
+        elif task_mentions_private and not req_uses_public_alt and not has_auth_condition:
+            data_access_declared = False
+            findings.append(
+                {
+                    "code": "DATA_ACCESS_UNKNOWN",
+                    "severity": "CRITICAL",
+                    "field": "selected.data_requirements",
+                    "message": "La consulta involucra datos privados sin permiso y la propuesta no declara explícitamente condición de autorización ni alternativa pública en data_requirements.",
+                    "reference_ids": [],
+                    "rule_ids": _rids("GR002"),
+                    "action": "Explicitar la restricción de permiso de acceso y proponer un dataset público o anonimizado equivalente en data_requirements.",
+                }
+            )
+        else:
+            findings.append(
+                {
+                    "code": "DATA_ACCESS_UNKNOWN",
+                    "severity": "WARNING",
+                    "field": "selected.data_requirements",
+                    "message": "Se detectó mención a datos restringidos, pero la propuesta explicita condición de acceso o alternativa pública en data_requirements.",
+                    "reference_ids": [],
+                    "rule_ids": _rids("GR002"),
+                    "action": "Mantener explícita la condición de autorización o dataset público/anonimizado.",
                 }
             )
 
-    if _matches_any(task_text, _NO_GPU_PATTERNS) and _matches_any(method_text, _HEAVY_COMPUTE_PATTERNS):
+    if _matches_any(task_text, _NO_GPU_PATTERNS) and _matches_positive(method_text, _HEAVY_COMPUTE_PATTERNS):
         findings.append(
             {
                 "code": "METHOD_MISMATCH",
@@ -1505,19 +1654,35 @@ def _write_trace_jsonl(trace_path: Path, events: list[dict[str, Any]]) -> None:
             stream.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n")
 
 
+def save_run_result(run_result: dict[str, Any], output_path: str | Path) -> Path:
+    """Persist a §5.3 `RunResult` JSON artifact reproducibly (UTF-8, strict no-NaN)."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(
+        json.dumps(_ensure_no_nan(run_result), ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    return out
+
+
 def run_baseline(request: dict[str, Any], *, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Execute the single-agent baseline (Arm A) adhering strictly to PLAN_OPERATIVO §5.2–5.3 & A03.
 
     Supports `baseline_passes=2` (proposal + self-review, A03 default) or `baseline_passes=1`
     (single-call baseline). Never makes live network calls when `config["llm_caller"]` is injected.
+    Accepts an optional `config["rate_limiter"]` (`SharedRateLimiter`) to enforce A03 cadence
+    across sequential runs/arms without leaking pacing state across independent calls.
     """
     if not isinstance(request, dict):
         raise TypeError("request must be a dict")
     cfg = load_project_config(config)
     secrets = tuple(s for s in (os.environ.get("LLM_API_KEY", "").strip(),) if s)
 
-    clock = cfg.get("clock") or time.monotonic
-    sleep_fn = cfg.get("sleep_fn") or time.sleep
+    rate_limiter = cfg.get("rate_limiter")
+    if rate_limiter is not None and not isinstance(rate_limiter, SharedRateLimiter):
+        raise TypeError("config['rate_limiter'] must be a SharedRateLimiter instance or None")
+    clock = cfg.get("clock") or (rate_limiter.clock if rate_limiter is not None else time.monotonic)
+    sleep_fn = cfg.get("sleep_fn") or (rate_limiter.sleep_fn if rate_limiter is not None else time.sleep)
     tracker = BudgetTracker(
         max_calls=int(cfg.get("max_calls", 18)),
         max_seconds=float(cfg.get("max_seconds", 180.0)),
@@ -1525,6 +1690,7 @@ def run_baseline(request: dict[str, Any], *, config: dict[str, Any] | None = Non
         min_spacing_s=float(cfg.get("min_request_spacing_seconds", 5.0)),
         clock=clock,
         sleep_fn=sleep_fn,
+        rate_limiter=rate_limiter,
     )
 
     run_id = str(cfg.get("run_id") or f"baseline-{uuid.uuid4().hex[:10]}")
@@ -2742,11 +2908,11 @@ def unblind_rubric_ratings(
         notes = str(rating.get("notes") or "rubric evaluation").strip()
 
         vals: list[int] = []
-        all_na = False
+        missing_criteria: list[str] = []
         for criterion in RUBRIC_CRITERIA:
             raw = rating.get(criterion)
             if raw is None or raw == "":
-                all_na = True
+                missing_criteria.append(criterion)
                 rows.append(
                     format_score_row(
                         case_id=meta["case_id"],
@@ -2777,7 +2943,16 @@ def unblind_rubric_ratings(
                     )
                 )
 
-        if all_na or len(vals) != 4:
+        total_criteria = len(RUBRIC_CRITERIA)
+        if missing_criteria or len(vals) != total_criteria:
+            base_note = notes[4:].strip() if notes.startswith("N/A:") else notes
+            if not vals:
+                total_reason = f"N/A: 0/{total_criteria} criteria rated ({base_note})"
+            else:
+                total_reason = (
+                    f"N/A: incomplete rubric ({len(vals)}/{total_criteria} criteria rated; "
+                    f"missing={','.join(missing_criteria)}; {base_note})"
+                )
             rows.append(
                 format_score_row(
                     case_id=meta["case_id"],
@@ -2787,7 +2962,7 @@ def unblind_rubric_ratings(
                     evaluator=evaluator,
                     metric="coherence_total",
                     value=None,
-                    reason=notes if notes.startswith("N/A:") else f"N/A: {notes}",
+                    reason=total_reason,
                 )
             )
         else:
@@ -2800,7 +2975,7 @@ def unblind_rubric_ratings(
                     evaluator=evaluator,
                     metric="coherence_total",
                     value=sum(vals),
-                    reason=notes,
+                    reason=f"{notes} ({len(vals)}/{total_criteria} criteria rated)",
                 )
             )
     return rows
@@ -2810,10 +2985,14 @@ def compute_inter_rater_agreement(
     ratings_a: list[dict[str, Any]],
     ratings_b: list[dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
-    """Compute exact agreement % and MAE per rubric criterion between two independent raters."""
+    """Compute exact agreement %, MAE, and explicit denominator per rubric criterion."""
     by_id_a = {str(r["blind_id"]): r for r in ratings_a}
     by_id_b = {str(r["blind_id"]): r for r in ratings_b}
+    all_ids = sorted(set(by_id_a) | set(by_id_b))
     common_ids = sorted(set(by_id_a) & set(by_id_b))
+    n_total = len(all_ids)
+    n_common = len(common_ids)
+    n_unmatched = n_total - n_common
 
     summary: dict[str, dict[str, Any]] = {}
     for criterion in RUBRIC_CRITERIA:
@@ -2831,6 +3010,11 @@ def compute_inter_rater_agreement(
         n = len(diffs)
         summary[criterion] = {
             "n_compared": n,
+            "n_common_items": n_common,
+            "n_total_items": n_total,
+            "n_missing": n_total - n,
+            "n_unmatched_ids": n_unmatched,
+            "denominator": f"{n}/{n_total}",
             "exact_agreement_pct": round(100.0 * exact / n, 2) if n else None,
             "mae": round(sum(diffs) / float(n), 4) if n else None,
         }
@@ -2874,6 +3058,17 @@ def run_ab_evaluation(
     blind_entries: list[dict[str, Any]] = []
     pair_records: list[dict[str, Any]] = []
 
+    shared_limiter = cfg.get("rate_limiter")
+    if shared_limiter is not None and not isinstance(shared_limiter, SharedRateLimiter):
+        raise TypeError("config['rate_limiter'] must be a SharedRateLimiter instance or None")
+    if shared_limiter is None:
+        shared_limiter = SharedRateLimiter(
+            max_rpm=int(cfg.get("max_requests_per_minute", 12)),
+            min_spacing_s=float(cfg.get("min_request_spacing_seconds", 5.0)),
+            clock=cfg.get("clock") or time.monotonic,
+            sleep_fn=cfg.get("sleep_fn") or time.sleep,
+        )
+
     for case in cases:
         case_id = case["case_id"]
         category = case["category"]
@@ -2901,7 +3096,20 @@ def run_ab_evaluation(
             for sys_label, runner in systems_to_run:
                 arm_cfg = dict(cfg)
                 arm_cfg["run_id"] = f"{case_id}_{sys_label}_r{repeat_id}"
+                arm_cfg["rate_limiter"] = shared_limiter
+                arm_cfg.setdefault("clock", shared_limiter.clock)
+                arm_cfg.setdefault("sleep_fn", shared_limiter.sleep_fn)
+                before_calls = shared_limiter.call_count
+                if runner is not run_baseline and shared_limiter.call_count > 0:
+                    shared_limiter.wait_for_slot()
                 run_res = runner(dict(req), config=arm_cfg)
+                reported_calls = (run_res.get("metrics") or {}).get("llm_calls")
+                if (
+                    shared_limiter.call_count == before_calls
+                    and type(reported_calls) is int
+                    and reported_calls > 0
+                ):
+                    shared_limiter.record_call()
                 rows, ph_val = extract_auto_score_rows(
                     run_res,
                     case_id=case_id,
