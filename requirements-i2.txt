@@ -1,0 +1,9 @@
+# I2 runtime aligned with the A03 candidate; I1 owns the full shared lock.
+# Exact full environment: requirements-i2.lock.txt
+scikit-learn==1.9.1
+numpy==1.26.4
+scipy==1.17.1
+pandas==2.3.3
+matplotlib==3.11.2
+beautifulsoup4==4.15.0
+pillow==10.4.0

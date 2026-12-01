@@ -1,7 +1,264 @@
 {
-  "status": "PENDING_D01_D02",
-  "sources": [],
-  "corpus_version": null,
-  "raw_count": null,
-  "clean_count": null
+  "status": "I2_LOCAL_CANDIDATE_PENDING_A03_REVIEW",
+  "snapshot_cutoff": "2026-11-30",
+  "corpus_version": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba",
+  "raw_count": 125,
+  "clean_count": 119,
+  "excluded_count": 6,
+  "duplicate_count": 0,
+  "scope_excluded_count": 6,
+  "sources": [
+    {
+      "source": "OpenAlex",
+      "url": "https://api.openalex.org/works?search=machine+learning&filter=type%3Aarticle%2Cfrom_publication_date%3A2020-01-01%2Cto_publication_date%3A2026-11-30&per-page=35&sort=relevance_score%3Adesc",
+      "topic": "IA",
+      "records_extracted": 35
+    },
+    {
+      "source": "ALICIA",
+      "url": "https://alicia.concytec.gob.pe/vufind/Search/Results?lookfor=aprendizaje+automatico&type=AllFields&filter%5B%5D=reponame_str%3A%22UNI-Tesis%22",
+      "topic": "IA",
+      "records_extracted": 8
+    },
+    {
+      "source": "OpenAlex",
+      "url": "https://api.openalex.org/works?search=data+analytics&filter=type%3Aarticle%2Cfrom_publication_date%3A2020-01-01%2Cto_publication_date%3A2026-11-30&per-page=35&sort=relevance_score%3Adesc",
+      "topic": "Analítica de datos",
+      "records_extracted": 35
+    },
+    {
+      "source": "ALICIA",
+      "url": "https://alicia.concytec.gob.pe/vufind/Search/Results?lookfor=mineria+de+datos&type=AllFields&filter%5B%5D=reponame_str%3A%22UNI-Tesis%22",
+      "topic": "Analítica de datos",
+      "records_extracted": 7
+    },
+    {
+      "source": "OpenAlex",
+      "url": "https://api.openalex.org/works?search=software+engineering&filter=type%3Aarticle%2Cfrom_publication_date%3A2020-01-01%2Cto_publication_date%3A2026-11-30&per-page=35&sort=relevance_score%3Adesc",
+      "topic": "Ingeniería de software",
+      "records_extracted": 35
+    },
+    {
+      "source": "ALICIA",
+      "url": "https://alicia.concytec.gob.pe/vufind/Search/Results?lookfor=ingenieria+de+software&type=AllFields&filter%5B%5D=reponame_str%3A%22UNI-Tesis%22",
+      "topic": "Ingeniería de software",
+      "records_extracted": 5
+    }
+  ],
+  "requests": [
+    {
+      "url": "https://repositorio.uni.edu.pe/",
+      "final_url": "https://repositorio.uni.edu.pe/",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:35:46.657877+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/robots.txt",
+      "final_url": "https://alicia.concytec.gob.pe/robots.txt",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:35:47.298180+00:00"
+    },
+    {
+      "url": "https://api.openalex.org/works?search=machine+learning&filter=type%3Aarticle%2Cfrom_publication_date%3A2020-01-01%2Cto_publication_date%3A2026-11-30&per-page=35&sort=relevance_score%3Adesc",
+      "final_url": "https://api.openalex.org/works?search=machine+learning&filter=type%3Aarticle%2Cfrom_publication_date%3A2020-01-01%2Cto_publication_date%3A2026-11-30&per-page=35&sort=relevance_score%3Adesc",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:35:48.864343+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Search/Results?lookfor=aprendizaje+automatico&type=AllFields&filter%5B%5D=reponame_str%3A%22UNI-Tesis%22",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Search/Results?lookfor=aprendizaje+automatico&type=AllFields&filter%5B%5D=reponame_str%3A%22UNI-Tesis%22",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:35:57.756011+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_8d15d12f58bc430d9fc3453909046b7f",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_8d15d12f58bc430d9fc3453909046b7f",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:01.569591+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_c9eb82f10aee45be53265d072cdf48b1",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_c9eb82f10aee45be53265d072cdf48b1",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:03.477986+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_49f198bff6e49224b661a74e0f25a39e",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_49f198bff6e49224b661a74e0f25a39e",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:05.398482+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_7cfab06af1b111bfcfe2624b41854c97",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_7cfab06af1b111bfcfe2624b41854c97",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:06.563820+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_ebc0a2ff1ea3622df5bd66cceee96c79",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_ebc0a2ff1ea3622df5bd66cceee96c79",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:08.756075+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_a1774b910c7363f3edb9fffa17b029f0",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_a1774b910c7363f3edb9fffa17b029f0",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:10.526586+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_9afc534f12c24778b991a22fd5696f14",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_9afc534f12c24778b991a22fd5696f14",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:11.374481+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_7f0a34afa0419b5907039f0caf208551",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_7f0a34afa0419b5907039f0caf208551",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:12.226637+00:00"
+    },
+    {
+      "url": "https://api.openalex.org/works?search=data+analytics&filter=type%3Aarticle%2Cfrom_publication_date%3A2020-01-01%2Cto_publication_date%3A2026-11-30&per-page=35&sort=relevance_score%3Adesc",
+      "final_url": "https://api.openalex.org/works?search=data+analytics&filter=type%3Aarticle%2Cfrom_publication_date%3A2020-01-01%2Cto_publication_date%3A2026-11-30&per-page=35&sort=relevance_score%3Adesc",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:13.923817+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Search/Results?lookfor=mineria+de+datos&type=AllFields&filter%5B%5D=reponame_str%3A%22UNI-Tesis%22",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Search/Results?lookfor=mineria+de+datos&type=AllFields&filter%5B%5D=reponame_str%3A%22UNI-Tesis%22",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:20.376192+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_3ac7d84318ad7d92b05c0cf514751d47",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_3ac7d84318ad7d92b05c0cf514751d47",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:21.677126+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_1c2317ba431f9e3fa5276d78cd9e015f",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_1c2317ba431f9e3fa5276d78cd9e015f",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:23.668948+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_e71f0a1950f0e25937bbed038eb73830",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_e71f0a1950f0e25937bbed038eb73830",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:25.429114+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_8126ea78d026f99dd83cc676367e55b5",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_8126ea78d026f99dd83cc676367e55b5",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:26.808505+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_34fdfe720d8c107498979537e7056f7d",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_34fdfe720d8c107498979537e7056f7d",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:29.465090+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_5b9d08476a4bd2ead08147cdde012f1e",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_5b9d08476a4bd2ead08147cdde012f1e",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:31.228437+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_12952ae44ea8093e839f1778a7b4e53b",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_12952ae44ea8093e839f1778a7b4e53b",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:32.513331+00:00"
+    },
+    {
+      "url": "https://api.openalex.org/works?search=software+engineering&filter=type%3Aarticle%2Cfrom_publication_date%3A2020-01-01%2Cto_publication_date%3A2026-11-30&per-page=35&sort=relevance_score%3Adesc",
+      "final_url": "https://api.openalex.org/works?search=software+engineering&filter=type%3Aarticle%2Cfrom_publication_date%3A2020-01-01%2Cto_publication_date%3A2026-11-30&per-page=35&sort=relevance_score%3Adesc",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:33.810977+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Search/Results?lookfor=ingenieria+de+software&type=AllFields&filter%5B%5D=reponame_str%3A%22UNI-Tesis%22",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Search/Results?lookfor=ingenieria+de+software&type=AllFields&filter%5B%5D=reponame_str%3A%22UNI-Tesis%22",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:41.578497+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_97933a72a577d198d8a55bf01261312f",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_97933a72a577d198d8a55bf01261312f",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:43.120887+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_6c9a847e2d3b78ba923c3e3e6f1f556f",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_6c9a847e2d3b78ba923c3e3e6f1f556f",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:44.076008+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_165ad052c7477047f7faa0ff34d0c237",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_165ad052c7477047f7faa0ff34d0c237",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:45.747380+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_740fb785a1eeb86ba5e15a9c4690270f",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_740fb785a1eeb86ba5e15a9c4690270f",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:46.911579+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_9dcf414d70a4218b9148db987550cc2f",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_9dcf414d70a4218b9148db987550cc2f",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:48.842332+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_040fb3efeacd4054005f88d001cb6f49",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_040fb3efeacd4054005f88d001cb6f49",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:51.907463+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_948948b34d78de68d67a8c0958e7b5d5",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_948948b34d78de68d67a8c0958e7b5d5",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:53.559184+00:00"
+    },
+    {
+      "url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_88332cb05f4e303ccf3469a878e1b4fa",
+      "final_url": "https://alicia.concytec.gob.pe/vufind/Record/UUNI_88332cb05f4e303ccf3469a878e1b4fa",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:54.752008+00:00"
+    },
+    {
+      "url": "https://www.fiis.uni.edu.pe/lineas-de-investigacion",
+      "final_url": "https://www.fiis.uni.edu.pe/lineas-de-investigacion",
+      "status": 200,
+      "retrieved_at": "2026-11-30T06:36:55.371269+00:00"
+    }
+  ],
+  "errors": [],
+  "research_lines_count": 9,
+  "sample_count": 16,
+  "sampling": "First 35 relevance-ranked OpenAlex articles per query (2020 through cutoff); first 8 ALICIA UNI-Tesis records per query. Convenience sample, not systematic review.",
+  "topic_assignment": "Query label; first query wins on duplicates. Not official lines or expert classification.",
+  "deduplication": "DOI, canonical URL, primary URL, normalized title+year; first record retained; exclusions require collision review.",
+  "scope_screening": "Theses require an explicit topic phrase in title/keywords (see screen_records); excludes mineral mining hits. This is not Precision@5 labeling.",
+  "permissions": {
+    "OpenAlex": "CC0 metadata; abstracts only with explicit cc-by/cc0/public-domain work location",
+    "ALICIA": "Bibliographic facts only; summaries omitted; full theses not downloaded",
+    "FIIS": "Names and source link; preliminary status preserved"
+  },
+  "license_sources": [
+    "https://help.openalex.org/data/licenses/",
+    "https://help.openalex.org/data/how-its-built/"
+  ],
+  "limitations": [
+    "English-heavy articles; Spanish theses; no cross-language translation",
+    "Source records fetched or returned by API; publisher/handle URLs not exhaustively checked",
+    "No human relevance labels, Precision@5, LLM integration or holdout experiment yet",
+    "UNI landing page requires JavaScript; theses obtained via ALICIA mirror"
+  ]
 }

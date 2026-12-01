@@ -1,0 +1,24 @@
+test_bad_schema_and_ragged_csv (test_data_engine.DataEngineTests.test_bad_schema_and_ragged_csv) ... ok
+test_deduplication_and_stable_ids (test_data_engine.DataEngineTests.test_deduplication_and_stable_ids) ... ok
+test_empty_and_out_of_vocabulary (test_data_engine.DataEngineTests.test_empty_and_out_of_vocabulary) ... ok
+test_empty_corpus_and_vocabulary (test_data_engine.DataEngineTests.test_empty_corpus_and_vocabulary) ... ok
+test_get_document_returns_copy (test_data_engine.DataEngineTests.test_get_document_returns_copy) ... ok
+test_invalid_arguments (test_data_engine.DataEngineTests.test_invalid_arguments) ... ok
+test_invalid_rows (test_data_engine.DataEngineTests.test_invalid_rows) ... ok
+test_query_does_not_refit_or_write (test_data_engine.DataEngineTests.test_query_does_not_refit_or_write) ... ok
+test_ranking_ties_and_zero_exclusion (test_data_engine.DataEngineTests.test_ranking_ties_and_zero_exclusion) ... ok
+test_statistics_denominators (test_data_engine.DataEngineTests.test_statistics_denominators) ... ok
+test_contract_headers (test_foundation.FoundationTests.test_contract_headers) ... ok
+test_fixture_and_config (test_foundation.FoundationTests.test_fixture_and_config) ... ok
+test_local_only (test_foundation.FoundationTests.test_local_only) ... ok
+test_quality_and_issue_templates (test_foundation.FoundationTests.test_quality_and_issue_templates) ... ok
+test_required_files (test_foundation.FoundationTests.test_required_files) ... ok
+test_eda_totals_and_examples (test_i2_corpus.CorpusTests.test_eda_totals_and_examples) ... ok
+test_manifest_and_provenance (test_i2_corpus.CorpusTests.test_manifest_and_provenance) ... ok
+test_mining_false_positive_screen (test_i2_corpus.CorpusTests.test_mining_false_positive_screen) ... ok
+test_samples_and_lines (test_i2_corpus.CorpusTests.test_samples_and_lines) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.383s
+
+OK
