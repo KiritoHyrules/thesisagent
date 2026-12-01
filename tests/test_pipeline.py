@@ -14,6 +14,20 @@ from src.m03 import run_with_budget
 from src.pipeline import run_pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
+REQUIRED_TRACE_KEYS = frozenset(
+    {
+        "run_id",
+        "seq",
+        "stage",
+        "session_id",
+        "sender",
+        "receiver",
+        "event_type",
+        "summary",
+        "status",
+        "elapsed_ms",
+    }
+)
 
 
 class _StdlibCorpusEngine:
@@ -83,16 +97,17 @@ def _fake_task():
     }
 
 
-def _fake_dialogue_result():
+def _fake_dialogue_result(session_id="S1"):
     return {
         "task": _fake_task(),
         "session": _fake_session(),
+        "session_id": session_id,
         "llm_calls": 3,
         "attempts": [],
         "diagnostic": None,
         "turn_records": [
-            {"valid": True, "role": "coordinator", "sequence": 1, "status": "completed"},
-            {"valid": False, "role": "analyst", "sequence": 2, "status": "repeated"},
+            {"valid": True, "role": "coordinator", "sequence": 1, "status": "completed", "session_id": session_id},
+            {"valid": False, "role": "analyst", "sequence": 2, "status": "repeated", "session_id": session_id},
         ],
     }
 
@@ -125,13 +140,14 @@ class PipelineTests(unittest.TestCase):
         self.assertIsNotNone(result["report"])
         self.assertIn("Informe", result["report"])
         self.assertEqual(result["metrics"]["llm_calls"], 3)
+        self.assertEqual(result["metrics"]["sessions"], 1)
         self.assertIn("camel_turn", result)
         self.assertIsNone(result["tokens_reported"])
         self.assertIn("trace_path", result)
 
     @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
     @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
-    def test_trace_jsonl_events(self, _spec, _diag):
+    def test_trace_jsonl_events_have_full_a03_contract_and_session_ids(self, _spec, _diag):
         with tempfile.TemporaryDirectory() as td:
             result = run_pipeline(
                 {"request_id": "RTR", "query": "q", "career": None, "skills": [], "months": 4, "data_constraints": []},
@@ -141,33 +157,206 @@ class PipelineTests(unittest.TestCase):
             self.assertTrue(os.path.exists(result["trace_path"]))
             with open(result["trace_path"], encoding="utf-8") as f:
                 events = [json.loads(line) for line in f]
-            names = [e["event_type"] for e in events]
-            self.assertIn("task_spec", names)
-            self.assertIn("evidence", names)
-            self.assertIn("validation.initial", names)
-            self.assertIn("camel.turn", names)
-            self.assertIn("validation.final", names)
-            self.assertIn("run.end", names)
 
-    @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
+            names = [e["event_type"] for e in events]
+            for expected in ("task_spec", "grounding.preventive", "evidence", "camel.turn", "validation.initial", "validation.final", "run.end"):
+                self.assertIn(expected, names)
+
+            # Verify every single event complies with §5.3 / A03 schema and monotonic seq
+            self.assertEqual([e["seq"] for e in events], list(range(1, len(events) + 1)))
+            for evt in events:
+                self.assertTrue(REQUIRED_TRACE_KEYS.issubset(evt.keys()), f"Missing keys in {evt}")
+                self.assertEqual(evt["run_id"], "RTR")
+                self.assertIsInstance(evt["elapsed_ms"], int)
+                self.assertGreaterEqual(evt["elapsed_ms"], 0)
+
+            turn_events = [e for e in events if e["event_type"] == "camel.turn"]
+            self.assertEqual(len(turn_events), 2)
+            self.assertTrue(all(e["session_id"] == "S1" for e in turn_events))
+
     @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
     @patch("src.pipeline.validate_proposal")
-    def test_v02_compatibility(self, mock_validate, _spec, _diag):
+    def test_corrective_session_uses_max_pairs_1_passes_draft_findings_and_tracks_sessions(self, mock_validate, _spec):
+        captured_calls = []
+
+        def fake_run_dialogue(request, task, evidence, *, config, client, min_pairs=1, budget=None, previous_draft=None, previous_findings=None, session_id="S1"):
+            captured_calls.append(
+                {
+                    "session_id": session_id,
+                    "max_pairs": config.get("max_pairs"),
+                    "min_pairs": min_pairs,
+                    "previous_draft": previous_draft,
+                    "previous_findings": previous_findings,
+                    "evidence_has_prev_draft": "previous_draft" in evidence,
+                    "evidence_has_prev_findings": "previous_findings" in evidence,
+                }
+            )
+            if session_id == "S1":
+                return {
+                    "task": task,
+                    "session": _fake_session(),
+                    "session_id": "S1",
+                    "llm_calls": 3,
+                    "attempts": [],
+                    "diagnostic": None,
+                    "turn_records": [
+                        {"valid": True, "role": "coordinator", "sequence": 1, "status": "completed", "session_id": "S1"},
+                        {"valid": False, "role": "analyst", "sequence": 2, "status": "repeated", "session_id": "S1"},
+                    ],
+                }
+            return {
+                "task": task,
+                "session": _fake_session(),
+                "session_id": "S2",
+                "llm_calls": 5,
+                "attempts": [],
+                "diagnostic": None,
+                "turn_records": [
+                    {"valid": True, "role": "coordinator", "sequence": 1, "status": "completed", "session_id": "S2"},
+                    {"valid": True, "role": "analyst", "sequence": 2, "status": "completed", "session_id": "S2"},
+                ],
+            }
+
+        initial_finding = {"code": "PLAN_OUT_OF_RANGE", "severity": "CRITICAL", "field": "selected.plan", "message": "Excede plazo"}
         mock_validate.side_effect = [
-            {"status": "REVISE", "findings": [{"code": "X", "severity": "CRITICAL", "field": "f"}]},
+            {"status": "REVISE", "findings": [initial_finding]},
             {"status": "PASS", "findings": []},
         ]
-        with tempfile.TemporaryDirectory() as td:
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch("src.pipeline.run_dialogue", side_effect=fake_run_dialogue),
+        ):
             result = run_pipeline(
-                {"request_id": "COMP", "query": "q", "career": None, "skills": [], "months": 4, "data_constraints": []},
-                config={"data_engine": self.engine, "client": object(), "results_dir": td},
+                {"request_id": "CORR", "query": "q", "career": None, "skills": [], "months": 4, "data_constraints": []},
+                config={
+                    "data_engine": self.engine,
+                    "rules_path": str(ROOT / "data" / "grounding_rules.json"),
+                    "client": object(),
+                    "results_dir": td,
+                    "max_pairs": 3,
+                },
             )
+            self.assertEqual(result["status"], "SUCCESS")
+            self.assertEqual(result["metrics"]["sessions"], 2)
+            self.assertEqual(len(captured_calls), 2)
+
+            # Session 1: initial (max_pairs=3, no previous draft/findings)
+            self.assertEqual(captured_calls[0]["session_id"], "S1")
+            self.assertEqual(captured_calls[0]["max_pairs"], 3)
+            self.assertIsNone(captured_calls[0]["previous_draft"])
+            self.assertIsNone(captured_calls[0]["previous_findings"])
+
+            # Session 2: corrective (max_pairs=1, explicit previous_draft & previous_findings)
+            self.assertEqual(captured_calls[1]["session_id"], "S2")
+            self.assertEqual(captured_calls[1]["max_pairs"], 1)
+            self.assertIsNotNone(captured_calls[1]["previous_draft"])
+            self.assertIsNotNone(captured_calls[1]["previous_draft"]["selected"])
+            self.assertEqual(captured_calls[1]["previous_findings"], [initial_finding])
+            self.assertTrue(captured_calls[1]["evidence_has_prev_draft"])
+            self.assertTrue(captured_calls[1]["evidence_has_prev_findings"])
+
             with open(result["trace_path"], encoding="utf-8") as f:
                 events = [json.loads(line) for line in f]
+
+            s1_turns = [e for e in events if e["event_type"] == "camel.turn" and e["session_id"] == "S1"]
+            s2_turns = [e for e in events if e["event_type"] == "camel.turn" and e["session_id"] == "S2"]
+            self.assertEqual(len(s1_turns), 2)
+            self.assertEqual(len(s2_turns), 2)
+            val_init = next(e for e in events if e["event_type"] == "validation.initial")
+            val_fin = next(e for e in events if e["event_type"] == "validation.final")
+            self.assertEqual(val_init["session_id"], "S1")
+            self.assertEqual(val_fin["session_id"], "S2")
+
             proto = ev.compute_protocol_metrics(events, system="B")
             corr = ev.compute_correction_metrics(events, system="B")
-            self.assertEqual(proto.get("protocol_validity"), 0.5)
+            self.assertEqual(proto.get("protocol_validity"), 0.75)
             self.assertEqual(corr.get("correction_rate"), 1.0)
+
+    def test_failed_dialogue_never_returns_success(self):
+        # Case A: dialogue fails with TURN_FAILED and 0 pairs
+        failed_dialogue = {
+            "task": _fake_task(),
+            "session": SessionResult(CloseReason.TURN_FAILED, 0, 1, ()),
+            "session_id": "S1",
+            "llm_calls": 2,
+            "attempts": [{"duration_s": 0.5, "error_type": "RateLimitError", "http_status": 429}],
+            "diagnostic": {"phase": "bilateral", "role": "coordinator", "error_type": "RateLimitError", "http_status": 429},
+            "turn_records": [{"valid": False, "role": "coordinator", "sequence": 1, "status": "turn_failed", "session_id": "S1"}],
+        }
+        with (
+            patch("src.pipeline.specify_task", return_value=(_fake_task(), None)),
+            patch("src.pipeline.run_dialogue", return_value=failed_dialogue),
+        ):
+            res = run_pipeline(
+                {"request_id": "FAIL_TURN", "query": "aprendizaje", "months": 4},
+                config={"data_engine": self.engine, "client": object(), "results_dir": None},
+            )
+        self.assertNotEqual(res["status"], "SUCCESS")
+        self.assertEqual(res["status"], "PARTIAL")
+        self.assertIsNone(res["draft"]["selected"])
+
+        # Case B: dialogue raises an unexpected exception
+        with (
+            patch("src.pipeline.specify_task", return_value=(_fake_task(), None)),
+            patch("src.pipeline.run_dialogue", side_effect=RuntimeError("provider down")),
+        ):
+            res_exc = run_pipeline(
+                {"request_id": "FAIL_EXC", "query": "aprendizaje", "months": 4},
+                config={"data_engine": self.engine, "client": object(), "results_dir": None},
+            )
+        self.assertNotEqual(res_exc["status"], "SUCCESS")
+        self.assertEqual(res_exc["status"], "PARTIAL")
+        self.assertIsNone(res_exc["draft"]["selected"])
+
+        # Case C: dialogue fails with INVALID_FORMAT and no evidence -> FAILED
+        empty_task = {**_fake_task(), "retrieval_query": "zxqvjunknownword"}
+        invalid_dialogue = {
+            "task": empty_task,
+            "session": SessionResult(CloseReason.INVALID_FORMAT, 0, 2, ()),
+            "session_id": "S1",
+            "llm_calls": 3,
+            "attempts": [],
+            "diagnostic": None,
+            "turn_records": [{"valid": False, "role": "coordinator", "sequence": 1, "status": "invalid", "session_id": "S1"}],
+        }
+        with (
+            patch("src.pipeline.specify_task", return_value=(empty_task, None)),
+            patch("src.pipeline.run_dialogue", return_value=invalid_dialogue),
+        ):
+            res_empty = run_pipeline(
+                {"request_id": "FAIL_EMPTY", "query": "zxqvjunknownword", "months": 4},
+                config={"data_engine": self.engine, "client": object(), "results_dir": None},
+            )
+        self.assertEqual(res_empty["status"], "FAILED")
+        self.assertIsNone(res_empty["draft"]["selected"])
+
+        # Case D: corrective session fails -> final status must NOT be SUCCESS
+        corr_fail = {
+            "task": _fake_task(),
+            "session": SessionResult(CloseReason.TIME_LIMIT, 0, 1, ()),
+            "session_id": "S2",
+            "llm_calls": 4,
+            "attempts": [],
+            "diagnostic": {"error_type": "TimeoutError"},
+            "turn_records": [],
+        }
+        with (
+            patch("src.pipeline.specify_task", return_value=(_fake_task(), None)),
+            patch("src.pipeline.run_dialogue", side_effect=[_fake_dialogue_result("S1"), corr_fail]),
+            patch(
+                "src.pipeline.validate_proposal",
+                side_effect=[
+                    {"status": "REVISE", "findings": [{"code": "X", "severity": "CRITICAL", "field": "selected.plan"}]},
+                    {"status": "PASS", "findings": []},
+                ],
+            ),
+        ):
+            res_corr_fail = run_pipeline(
+                {"request_id": "CORR_FAIL", "query": "aprendizaje", "months": 4},
+                config={"data_engine": self.engine, "client": object(), "results_dir": None},
+            )
+        self.assertNotEqual(res_corr_fail["status"], "SUCCESS")
+        self.assertEqual(res_corr_fail["status"], "PARTIAL")
 
     @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
     @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
@@ -181,6 +370,7 @@ class PipelineTests(unittest.TestCase):
             config={"data_engine": self.engine, "client": object(), "results_dir": None},
         )
         self.assertEqual(result["status"], "NEEDS_CLARIFICATION")
+        self.assertIsNone(result["draft"]["selected"])
 
     def test_no_client_partial(self):
         result = run_pipeline(
@@ -219,13 +409,14 @@ class PipelineTests(unittest.TestCase):
                     types.SimpleNamespace(role="coordinator", content="<CAMEL_TASK_DONE>"),
                 ),
             ),
+            "session_id": "S1",
             "llm_calls": 4,
             "attempts": [{"duration_s": 0.1, "error_type": None, "http_status": 200}],
             "diagnostic": None,
             "turn_records": [
-                {"valid": True, "role": "coordinator", "sequence": 1, "status": "completed"},
-                {"valid": True, "role": "analyst", "sequence": 2, "status": "completed"},
-                {"valid": True, "role": "coordinator", "sequence": 3, "status": "completed"},
+                {"valid": True, "role": "coordinator", "sequence": 1, "status": "completed", "session_id": "S1"},
+                {"valid": True, "role": "analyst", "sequence": 2, "status": "completed", "session_id": "S1"},
+                {"valid": True, "role": "coordinator", "sequence": 3, "status": "completed", "session_id": "S1"},
             ],
         }
 
@@ -249,6 +440,7 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(res["status"], "SUCCESS")
             self.assertEqual(res["validation"]["status"], "PASS")
             self.assertEqual(res["telemetry"]["terminated_by"], "completed")
+            self.assertEqual(res["metrics"]["sessions"], 1)
             self.assertGreater(len(res["evidence"]["documents"]), 0)
             self.assertGreater(len(res["evidence"]["grounding_hints"]), 0)
             self.assertTrue(Path(res["trace_path"]).is_file())

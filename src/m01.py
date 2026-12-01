@@ -27,7 +27,7 @@ def _is_retryable_provider_error(error: Exception) -> bool:
     try:
         from openai import APITimeoutError, InternalServerError, RateLimitError
 
-        if isinstance(error, (APITimeoutError, RateLimitError)):
+        if isinstance(error, (APITimeoutError, RateLimitError, TimeoutError)):
             return True
         if isinstance(error, InternalServerError):
             return getattr(error, "status_code", None) == 503
@@ -261,7 +261,19 @@ def specify_task(request, *, config, client):
     return task, budget
 
 
-def run_dialogue(request, task, evidence, *, config, client, min_pairs=1, budget=None):
+def run_dialogue(
+    request,
+    task,
+    evidence,
+    *,
+    config,
+    client,
+    min_pairs=1,
+    budget=None,
+    previous_draft=None,
+    previous_findings=None,
+    session_id="S1",
+):
     """Run bilateral dialogue given a precomputed task and evidence."""
     if hasattr(client, "base_url") and client.base_url is not None and str(client.base_url) != BASE_URL:
         raise ValueError("M01 requires the ratified Gemini endpoint")
@@ -282,7 +294,14 @@ def run_dialogue(request, task, evidence, *, config, client, min_pairs=1, budget
         elif not task["clarification_questions"]:
             reason = CloseReason.CALL_LIMIT
         session = SessionResult(reason, 0, 0, ()) if reason else None
-        return {"task": task, "session": session, "llm_calls": budget.calls, "attempts": budget.attempts, "turn_records": []}
+        return {
+            "task": task,
+            "session": session,
+            "session_id": session_id,
+            "llm_calls": budget.calls,
+            "attempts": budget.attempts,
+            "turn_records": [],
+        }
 
     prompts = SystemMessageGenerator(
         sys_prompts={RoleType.USER: COORDINATOR_PROMPT, RoleType.ASSISTANT: ANALYST_PROMPT},
@@ -325,14 +344,20 @@ def run_dialogue(request, task, evidence, *, config, client, min_pairs=1, budget
         budget.stage = "autogen_send"
         recipient = agents[turn.role]
         sender = agents["analyst" if turn.role == "coordinator" else "coordinator"]
-        payload = json.dumps({
+        payload_obj = {
+            "session_id": session_id,
             "task": task,
             "evidence": evidence,
             "retry_format": turn.retry,
             "close_only": turn.close_only,
             "may_close": turn.may_close,
             "dialogue": [{"role": m.role, "content": m.content} for m in turn.history],
-        }, ensure_ascii=False)
+        }
+        if previous_draft is not None:
+            payload_obj["previous_draft"] = previous_draft
+        if previous_findings:
+            payload_obj["previous_findings"] = list(previous_findings)
+        payload = json.dumps(payload_obj, ensure_ascii=False)
         try:
             sender.send(payload, recipient, request_reply=False, silent=True)
             budget.stage = "autogen_generate_reply"
@@ -356,11 +381,14 @@ def run_dialogue(request, task, evidence, *, config, client, min_pairs=1, budget
         clock=budget._now,
         turn_records=turn_records,
     )
+    for rec in turn_records:
+        rec["session_id"] = session_id
     if budget.reason:
         session = SessionResult(budget.reason, session.pairs, session.calls, session.history)
     result = {
         "task": task,
         "session": session,
+        "session_id": session_id,
         "llm_calls": budget.calls,
         "attempts": budget.attempts,
         "turn_records": turn_records,
