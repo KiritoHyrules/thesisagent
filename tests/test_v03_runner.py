@@ -469,6 +469,217 @@ class V03RunnerTests(unittest.TestCase):
         self.assertEqual(len(rep_auto["figures"]), 3)
         self.assertIn("Pendiente de calificación ciega", Path(rep_auto["report_md"]).read_text(encoding="utf-8"))
 
+    def test_dry_run_checkpoints_cannot_be_reused_in_live_mode(self) -> None:
+        freeze_file = self.tmp_path / "freeze.json"
+        run_dir = self.tmp_path / "mode_guard_run"
+        manifest = run_v03.build_freeze_manifest(CASES_DEV)
+        run_v03._write_json_atomic(freeze_file, manifest)
+
+        dry_summary = run_v03.run_v03_batch(
+            CASES_DEV,
+            run_dir=run_dir,
+            freeze_path=freeze_file,
+            execute_live=False,
+        )
+        self.assertEqual(dry_summary["mode"], "dry_run")
+        batch_meta = json.loads((run_dir / "batch_summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(batch_meta["mode"], "dry_run")
+        ckpt_sample = json.loads((run_dir / "checkpoints" / "DEV01__A__r1.json").read_text(encoding="utf-8"))
+        self.assertEqual(ckpt_sample["mode"], "dry_run")
+
+        # 1. Attempting live run against a dry_run batch_summary must fail immediately
+        with self.assertRaisesRegex(RuntimeError, "CHECKPOINT_MODE_MISMATCH"):
+            run_v03.run_v03_batch(
+                CASES_DEV,
+                run_dir=run_dir,
+                freeze_path=freeze_file,
+                execute_live=True,
+                verify_git_sha=False,
+            )
+
+        # 2. Even if batch_summary.json is removed, individual dry_run checkpoints must be rejected in live mode
+        (run_dir / "batch_summary.json").unlink()
+        with self.assertRaisesRegex(RuntimeError, "CHECKPOINT_MODE_MISMATCH"):
+            run_v03.run_v03_batch(
+                CASES_DEV,
+                run_dir=run_dir,
+                freeze_path=freeze_file,
+                execute_live=True,
+                verify_git_sha=False,
+                baseline_runner=lambda req, config=None: self.fail("should fail on checkpoint mode mismatch before running"),
+                multiagent_runner=lambda req, config=None: self.fail("should fail on checkpoint mode mismatch before running"),
+            )
+
+        # 3. Untagged legacy checkpoint (no mode / no dry_run field) must also be refused in live mode
+        ckpt_path = run_dir / "checkpoints" / "DEV01__A__r1.json"
+        legacy = json.loads(ckpt_path.read_text(encoding="utf-8"))
+        legacy.pop("mode", None)
+        legacy.pop("dry_run", None)
+        legacy["metrics"]["close_reason"] = "completed"
+        run_v03._write_json_atomic(ckpt_path, legacy)
+        with self.assertRaisesRegex(RuntimeError, "CHECKPOINT_MODE_MISMATCH"):
+            run_v03.run_v03_batch(
+                CASES_DEV,
+                run_dir=run_dir,
+                freeze_path=freeze_file,
+                execute_live=True,
+                verify_git_sha=False,
+            )
+
+    def test_freeze_immutability_rejects_config_and_repetition_changes(self) -> None:
+        freeze_file = self.tmp_path / "frozen_dev.json"
+        manifest = run_v03.build_freeze_manifest(
+            CASES_DEV,
+            repeat_case_ids=["DEV01"],
+            repetitions=2,
+        )
+        run_v03._write_json_atomic(freeze_file, manifest)
+
+        # Config parameter drift (temperature, max_calls, model) must fail explicitly
+        for bad_override in (
+            {"temperature": 0.5},
+            {"max_calls": 10},
+            {"model": "gemini-2.0-flash"},
+        ):
+            with self.subTest(bad_override=bad_override):
+                with self.assertRaisesRegex(RuntimeError, "FREEZE_MISMATCH"):
+                    run_v03.run_v03_batch(
+                        CASES_DEV,
+                        run_dir=self.tmp_path / "cfg_drift",
+                        freeze_path=freeze_file,
+                        config_override=bad_override,
+                        execute_live=False,
+                    )
+
+        # Changing repetitions count after freeze must fail explicitly
+        with self.assertRaisesRegex(RuntimeError, "FREEZE_MISMATCH.*repetitions mismatch"):
+            run_v03.run_v03_batch(
+                CASES_DEV,
+                run_dir=self.tmp_path / "rep_count_drift",
+                freeze_path=freeze_file,
+                repetitions=3,
+                execute_live=False,
+            )
+
+        # Changing repeat_case_ids after freeze must fail explicitly
+        with self.assertRaisesRegex(RuntimeError, "FREEZE_MISMATCH.*repeat_case_ids mismatch"):
+            run_v03.run_v03_batch(
+                CASES_DEV,
+                run_dir=self.tmp_path / "rep_ids_drift",
+                freeze_path=freeze_file,
+                repeat_case_ids=["DEV02"],
+                execute_live=False,
+            )
+
+    def test_resume_preserves_existing_i2_i3_ratings_and_blind_ids(self) -> None:
+        run_dir = self.tmp_path / "resume_preserve"
+        run_v03.run_v03_batch(CASES_DEV, run_dir=run_dir, blind_seed=777, execute_live=False)
+
+        key_map_before = json.loads((run_dir / "private" / "blind_key_map.json").read_text(encoding="utf-8"))
+
+        # Simulate I2 and I3 partially filling blind_ratings, relevance and grounding CSVs
+        for evaluator, score_val, note in (("I2", "2", "I2 note preserved"), ("I3", "1", "I3 note preserved")):
+            rpath = run_dir / "blind" / f"blind_ratings_{evaluator}.csv"
+            rows = run_v03._read_csv_dicts(rpath)
+            rows[0]["question_objective"] = score_val
+            rows[0]["method_data"] = score_val
+            rows[0]["notes"] = note
+            run_v03._write_csv_atomic(rpath, run_v03.BLIND_RATINGS_COLUMNS, rows)
+
+        rel_i2_path = run_dir / "blind" / "relevance_I2.csv"
+        rel_rows = run_v03._read_csv_dicts(rel_i2_path)
+        rel_rows[0]["relevant_0_or_1"] = "1"
+        rel_rows[0]["reason"] = "direct match preserved"
+        run_v03._write_csv_atomic(rel_i2_path, run_v03.RELEVANCE_JUDGMENT_COLUMNS, rel_rows)
+
+        g_i3_path = run_dir / "blind" / "grounding_I3.csv"
+        g_rows = run_v03._read_csv_dicts(g_i3_path)
+        g_rows[0]["supported_claims"] = "3"
+        g_rows[0]["evaluable_claims"] = "3"
+        g_rows[0]["reason"] = "grounding preserved"
+        run_v03._write_csv_atomic(g_i3_path, run_v03.GROUNDING_JUDGMENT_COLUMNS, g_rows)
+
+        # Delete one checkpoint and resume
+        (run_dir / "checkpoints" / "DEV03__B__r1.json").unlink()
+        resumed = run_v03.run_v03_batch(CASES_DEV, run_dir=run_dir, blind_seed=777, execute_live=False)
+        self.assertEqual(resumed["checkpoints_executed"], 1)
+        self.assertEqual(resumed["checkpoints_reused"], 7)
+
+        key_map_after = json.loads((run_dir / "private" / "blind_key_map.json").read_text(encoding="utf-8"))
+        self.assertEqual(key_map_before, key_map_after)
+
+        # Confirm every reviewer-entered value survived resume intact
+        r_i2_after = run_v03._read_csv_dicts(run_dir / "blind" / "blind_ratings_I2.csv")
+        self.assertEqual(r_i2_after[0]["question_objective"], "2")
+        self.assertEqual(r_i2_after[0]["notes"], "I2 note preserved")
+        r_i3_after = run_v03._read_csv_dicts(run_dir / "blind" / "blind_ratings_I3.csv")
+        self.assertEqual(r_i3_after[0]["question_objective"], "1")
+        self.assertEqual(r_i3_after[0]["notes"], "I3 note preserved")
+        rel_i2_after = run_v03._read_csv_dicts(rel_i2_path)
+        self.assertEqual(rel_i2_after[0]["relevant_0_or_1"], "1")
+        self.assertEqual(rel_i2_after[0]["reason"], "direct match preserved")
+        g_i3_after = run_v03._read_csv_dicts(g_i3_path)
+        self.assertEqual(g_i3_after[0]["supported_claims"], "3")
+        self.assertEqual(g_i3_after[0]["reason"], "grounding preserved")
+
+    def test_report_and_figures_mark_dry_run_and_omit_banner_for_live(self) -> None:
+        run_dir = self.tmp_path / "dry_banner_run"
+        run_v03.run_v03_batch(CASES_DEV, run_dir=run_dir, execute_live=False)
+
+        # 1. Dry-run report must visibly stamp SIMULATION_BANNER on report.md, summary.json and all 3 figures
+        rep_dry = run_v03.generate_v03_report(
+            run_dir / "auto_scores.csv",
+            output_dir=self.tmp_path / "rep_dry",
+            figures_dir=self.tmp_path / "figs_dry",
+            run_dir=run_dir,
+        )
+        self.assertTrue(rep_dry["dry_run"])
+        self.assertEqual(rep_dry["mode"], "dry_run")
+        md_dry = Path(rep_dry["report_md"]).read_text(encoding="utf-8")
+        self.assertIn(run_v03.SIMULATION_BANNER, md_dry)
+        summary_dry = json.loads(Path(rep_dry["summary_json"]).read_text(encoding="utf-8"))
+        self.assertEqual(summary_dry["simulation_warning"], run_v03.SIMULATION_BANNER)
+        self.assertEqual(len(summary_dry["figure_metadata"]), 3)
+        for fmeta in summary_dry["figure_metadata"]:
+            self.assertIn(run_v03.SIMULATION_BANNER, fmeta["title"])
+            self.assertEqual(Path(fmeta["path"]).read_bytes()[:8], PNG_MAGIC)
+
+        # 2. Live scores (no dry_run markers) must NOT stamp the simulation banner
+        live_scores_path = self.tmp_path / "live_scores.csv"
+        live_rows = [
+            ev.format_score_row(
+                case_id="DEV01", system=sys_label, repeat_id=1, category="normal",
+                evaluator="auto", metric="task_success", value=1, reason="criteria satisfied",
+            )
+            for sys_label in ("A", "B")
+        ] + [
+            ev.format_score_row(
+                case_id="DEV01", system=sys_label, repeat_id=1, category="normal",
+                evaluator="auto", metric="elapsed_s", value=2.5, reason="measured wall-clock seconds",
+            )
+            for sys_label in ("A", "B")
+        ] + [
+            ev.format_score_row(
+                case_id="DEV01", system=sys_label, repeat_id=1, category="normal",
+                evaluator="auto", metric="llm_calls", value=2 if sys_label == "A" else 6,
+                reason="total LLM calls (close_reason=completed)",
+            )
+            for sys_label in ("A", "B")
+        ]
+        ev.write_scores_csv(live_scores_path, live_rows)
+
+        rep_live = run_v03.generate_v03_report(
+            live_scores_path,
+            output_dir=self.tmp_path / "rep_live",
+            figures_dir=self.tmp_path / "figs_live",
+        )
+        self.assertFalse(rep_live["dry_run"])
+        self.assertEqual(rep_live["mode"], "live")
+        self.assertNotIn(run_v03.SIMULATION_BANNER, Path(rep_live["report_md"]).read_text(encoding="utf-8"))
+        for fmeta in rep_live["figure_metadata"]:
+            self.assertNotIn(run_v03.SIMULATION_BANNER, fmeta["title"])
+            self.assertEqual(Path(fmeta["path"]).read_bytes()[:8], PNG_MAGIC)
+
 
 if __name__ == "__main__":
     unittest.main()

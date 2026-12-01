@@ -99,6 +99,9 @@ TRACKED_PACKAGES = (
 )
 
 REDACTED_HOLDOUT_MARKER = "[REDACTED_HOLDOUT_QUERY]"
+MODE_DRY_RUN = "dry_run"
+MODE_LIVE = "live"
+SIMULATION_BANNER = "[SIMULACIÓN / DRY-RUN — NO VÁLIDO PARA RESULTADOS FINALES]"
 
 
 # ---------------------------------------------------------------------------
@@ -182,8 +185,7 @@ def _sanitize_config_for_record(cfg: dict[str, Any]) -> dict[str, Any]:
         if key in blocked or callable(value):
             continue
         try:
-            json.dumps(value, allow_nan=False)
-            sanitized[key] = value
+            sanitized[key] = json.loads(json.dumps(value, allow_nan=False))
         except TypeError:
             sanitized[key] = str(value)
     return sanitized
@@ -283,6 +285,9 @@ def verify_freeze_manifest(
     *,
     repo_root: Path = ROOT,
     check_git_sha: bool = True,
+    effective_config: dict[str, Any] | None = None,
+    repeat_case_ids: list[str] | tuple[str, ...] | None = None,
+    repetitions: int | None = None,
 ) -> list[str]:
     """Return list of freeze mismatch errors (empty list means verified)."""
     errors: list[str] = []
@@ -304,6 +309,47 @@ def verify_freeze_manifest(
         actual_hash = _sha256_file(target)
         if actual_hash != expected_hash:
             errors.append(f"artifact SHA-256 mismatch for {rel}: freeze={expected_hash}, actual={actual_hash}")
+
+    if effective_config is not None:
+        frozen_cfg = freeze.get("config") or {}
+        actual_cfg = _sanitize_config_for_record(effective_config)
+        all_keys = sorted(set(frozen_cfg) | set(actual_cfg))
+        for key in all_keys:
+            if frozen_cfg.get(key) != actual_cfg.get(key):
+                errors.append(
+                    f"config mismatch for {key!r}: freeze={frozen_cfg.get(key)!r}, actual={actual_cfg.get(key)!r}"
+                )
+        frozen_budget = freeze.get("budget") or {}
+        budget_checks = {
+            "max_calls": int(effective_config.get("max_calls", 18)),
+            "max_seconds": float(effective_config.get("max_seconds", 180)),
+            "max_sessions": int(effective_config.get("max_sessions", 2)),
+            "max_pairs": int(effective_config.get("max_pairs", 3)),
+            "baseline_passes": int(effective_config.get("baseline_passes", 2)),
+            "max_requests_per_minute": int(effective_config.get("max_requests_per_minute", 12)),
+            "min_request_spacing_seconds": float(effective_config.get("min_request_spacing_seconds", 5.0)),
+            "temperature": float(effective_config.get("temperature", 0.0)),
+        }
+        for key, actual_val in budget_checks.items():
+            if key in frozen_budget and frozen_budget[key] != actual_val:
+                errors.append(
+                    f"budget mismatch for {key!r}: freeze={frozen_budget[key]!r}, actual={actual_val!r}"
+                )
+
+    frozen_reps = freeze.get("repetitions") or {}
+    if repeat_case_ids is not None:
+        expected_rep_ids = list(frozen_reps.get("repeat_case_ids") or [])
+        actual_rep_ids = list(repeat_case_ids)
+        if actual_rep_ids != expected_rep_ids:
+            errors.append(
+                f"repeat_case_ids mismatch: freeze={expected_rep_ids!r}, actual={actual_rep_ids!r}"
+            )
+    if repetitions is not None:
+        expected_n_reps = int(frozen_reps.get("repetitions", 1))
+        if int(repetitions) != expected_n_reps:
+            errors.append(
+                f"repetitions mismatch: freeze={expected_n_reps!r}, actual={int(repetitions)!r}"
+            )
 
     if check_git_sha:
         frozen_sha = (freeze.get("git") or {}).get("commit_sha")
@@ -782,6 +828,7 @@ def _make_dry_run_runner(system: str, retriever: Any) -> Callable[..., dict[str,
             },
             "limitations": limitations,
             "trace_path": trace_path,
+            "mode": MODE_DRY_RUN,
             "dry_run": True,
         }
 
@@ -797,12 +844,113 @@ def _checkpoint_path(run_dir: Path, case_id: str, system: str, repeat_id: int) -
     return run_dir / "checkpoints" / f"{case_id}__{system}__r{repeat_id}.json"
 
 
+def _infer_checkpoint_mode(payload: dict[str, Any]) -> str | None:
+    explicit = payload.get("mode")
+    if explicit in {MODE_DRY_RUN, MODE_LIVE}:
+        return str(explicit)
+    if payload.get("dry_run") is True:
+        return MODE_DRY_RUN
+    if (payload.get("metrics") or {}).get("close_reason") == "dry_run_synthetic":
+        return MODE_DRY_RUN
+    if payload.get("dry_run") is False:
+        return MODE_LIVE
+    return None
+
+
+def _merge_preserving_existing_csv(
+    path: Path,
+    fieldnames: tuple[str, ...] | list[str],
+    template_rows: list[dict[str, Any]],
+    *,
+    key_fields: tuple[str, ...],
+    editable_fields: tuple[str, ...],
+) -> Path:
+    """Write template rows while preserving any reviewer-completed fields on resume."""
+    existing_by_key: dict[tuple[str, ...], dict[str, str]] = {}
+    if path.is_file():
+        for row in _read_csv_dicts(path):
+            key = tuple(row.get(k, "") for k in key_fields)
+            if any(row.get(ef, "") != "" for ef in editable_fields):
+                existing_by_key[key] = row
+
+    merged_rows: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, ...]] = set()
+    for trow in template_rows:
+        row_copy = dict(trow)
+        key = tuple(str(row_copy.get(k, "")) for k in key_fields)
+        seen_keys.add(key)
+        prev = existing_by_key.get(key)
+        if prev is not None:
+            for ef in editable_fields:
+                if prev.get(ef, "") != "":
+                    row_copy[ef] = prev[ef]
+        merged_rows.append(row_copy)
+
+    # Preserve any previously filled rows whose keys are not in the new template
+    for key, prev in existing_by_key.items():
+        if key not in seen_keys:
+            merged_rows.append({col: prev.get(col, "") for col in fieldnames})
+
+    return _write_csv_atomic(path, fieldnames, merged_rows)
+
+
+def _stabilize_blind_pack_on_resume(
+    run_dir: Path,
+    blind_items: list[dict[str, Any]],
+    blind_key_map: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Preserve existing (case_id, system, repeat_id) -> blind_id assignments on resume."""
+    key_map_path = run_dir / "private" / "blind_key_map.json"
+    if not key_map_path.is_file():
+        return blind_items, blind_key_map
+    try:
+        prev_map = json.loads(key_map_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return blind_items, blind_key_map
+    if not isinstance(prev_map, dict) or not prev_map:
+        return blind_items, blind_key_map
+
+    prev_lookup: dict[tuple[str, str, int], str] = {}
+    used_ids: set[str] = set()
+    for bid, meta in prev_map.items():
+        if isinstance(meta, dict) and {"case_id", "system", "repeat_id"}.issubset(meta):
+            prev_lookup[(str(meta["case_id"]), str(meta["system"]), int(meta["repeat_id"]))] = str(bid)
+            used_ids.add(str(bid))
+
+    next_num = 1
+    for bid in used_ids:
+        match = re.fullmatch(r"BLIND_(\d+)", bid)
+        if match:
+            next_num = max(next_num, int(match.group(1)) + 1)
+
+    new_items: list[dict[str, Any]] = []
+    new_map: dict[str, dict[str, Any]] = {}
+    for item in blind_items:
+        old_bid = item["blind_id"]
+        meta = dict(blind_key_map[old_bid])
+        triple = (str(meta["case_id"]), str(meta["system"]), int(meta["repeat_id"]))
+        if triple in prev_lookup:
+            stable_bid = prev_lookup[triple]
+        else:
+            stable_bid = f"BLIND_{next_num:03d}"
+            next_num += 1
+        updated_item = dict(item)
+        updated_item["blind_id"] = stable_bid
+        updated_item["rendered_markdown"] = ev._render_neutral_blind_markdown(updated_item)
+        new_items.append(updated_item)
+        new_map[stable_bid] = meta
+
+    new_items.sort(key=lambda it: it["blind_id"])
+    return new_items, new_map
+
+
 def _write_blind_and_human_templates(
     run_dir: Path,
     blind_items: list[dict[str, Any]],
     blind_key_map: dict[str, dict[str, Any]],
     primary_docs_by_case: dict[str, tuple[str, list[dict[str, Any]]]],
 ) -> dict[str, str]:
+    blind_items, blind_key_map = _stabilize_blind_pack_on_resume(run_dir, blind_items, blind_key_map)
     private_dir = run_dir / "private"
     blind_dir = run_dir / "blind"
     key_map_path = _write_json_atomic(private_dir / "blind_key_map.json", blind_key_map)
@@ -832,7 +980,13 @@ def _write_blind_and_human_templates(
             }
             for item in blind_items
         ]
-        rpath = _write_csv_atomic(blind_dir / f"blind_ratings_{evaluator}.csv", BLIND_RATINGS_COLUMNS, rating_rows)
+        rpath = _merge_preserving_existing_csv(
+            blind_dir / f"blind_ratings_{evaluator}.csv",
+            BLIND_RATINGS_COLUMNS,
+            rating_rows,
+            key_fields=("blind_id", "evaluator"),
+            editable_fields=("question_objective", "method_data", "method_evaluation", "feasibility_schedule", "notes"),
+        )
         outputs[f"blind_ratings_{evaluator}"] = str(rpath)
 
         rel_rows: list[dict[str, Any]] = []
@@ -852,7 +1006,13 @@ def _write_blind_and_human_templates(
                         "reason": "",
                     }
                 )
-        rel_path = _write_csv_atomic(blind_dir / f"relevance_{evaluator}.csv", RELEVANCE_JUDGMENT_COLUMNS, rel_rows)
+        rel_path = _merge_preserving_existing_csv(
+            blind_dir / f"relevance_{evaluator}.csv",
+            RELEVANCE_JUDGMENT_COLUMNS,
+            rel_rows,
+            key_fields=("case_id", "document_id", "evaluator"),
+            editable_fields=("relevant_0_or_1", "reason"),
+        )
         outputs[f"relevance_{evaluator}"] = str(rel_path)
 
         grounding_rows = [
@@ -866,7 +1026,13 @@ def _write_blind_and_human_templates(
             }
             for item in blind_items
         ]
-        g_path = _write_csv_atomic(blind_dir / f"grounding_{evaluator}.csv", GROUNDING_JUDGMENT_COLUMNS, grounding_rows)
+        g_path = _merge_preserving_existing_csv(
+            blind_dir / f"grounding_{evaluator}.csv",
+            GROUNDING_JUDGMENT_COLUMNS,
+            grounding_rows,
+            key_fields=("blind_id", "evaluator"),
+            editable_fields=("supported_claims", "evaluable_claims", "na_no_abstract_claims", "reason"),
+        )
         outputs[f"grounding_{evaluator}"] = str(g_path)
 
     return outputs
@@ -894,21 +1060,14 @@ def run_v03_batch(
     cases = ev.load_cases(resolved_cases)
     cfg = ev.load_project_config(config_override)
 
+    expected_mode = MODE_LIVE if execute_live else MODE_DRY_RUN
+
     freeze_data: dict[str, Any] | None = None
     freeze_sha256: str | None = None
     if freeze_path is not None:
         fpath = Path(freeze_path)
         freeze_data = json.loads(fpath.read_text(encoding="utf-8"))
         freeze_sha256 = _sha256_file(fpath)
-        if execute_live:
-            mismatches = verify_freeze_manifest(
-                freeze_data,
-                resolved_cases,
-                repo_root=repo_root,
-                check_git_sha=verify_git_sha,
-            )
-            if mismatches:
-                raise RuntimeError("FREEZE_MISMATCH: " + "; ".join(mismatches))
     elif execute_live:
         raise RuntimeError(
             "FREEZE_REQUIRED: --execute-live requiere --freeze results/decisions/freeze.json."
@@ -925,7 +1084,39 @@ def run_v03_batch(
     if eff_repetitions not in ev.VALID_REPEAT_IDS:
         raise ValueError(f"repetitions must be in {sorted(ev.VALID_REPEAT_IDS)}, got {eff_repetitions}")
 
+    if freeze_data is not None:
+        mismatches = verify_freeze_manifest(
+            freeze_data,
+            resolved_cases,
+            repo_root=repo_root,
+            check_git_sha=verify_git_sha if execute_live else False,
+            effective_config=cfg,
+            repeat_case_ids=eff_repeat_ids,
+            repetitions=eff_repetitions,
+        )
+        if mismatches:
+            raise RuntimeError("FREEZE_MISMATCH: " + "; ".join(mismatches))
+
     run_root = Path(run_dir)
+    existing_summary_path = run_root / "batch_summary.json"
+    if existing_summary_path.is_file():
+        existing_summary = json.loads(existing_summary_path.read_text(encoding="utf-8"))
+        existing_mode = _infer_checkpoint_mode(existing_summary)
+        if existing_mode != expected_mode:
+            raise RuntimeError(
+                f"CHECKPOINT_MODE_MISMATCH: run_dir={run_root} contains mode={existing_mode!r}, "
+                f"cannot run in mode={expected_mode!r}"
+            )
+    ckpt_dir = run_root / "checkpoints"
+    if ckpt_dir.is_dir():
+        for existing_ckpt in sorted(ckpt_dir.glob("*.json")):
+            ckpt_payload = json.loads(existing_ckpt.read_text(encoding="utf-8"))
+            ckpt_mode = _infer_checkpoint_mode(ckpt_payload)
+            if ckpt_mode != expected_mode:
+                raise RuntimeError(
+                    f"CHECKPOINT_MODE_MISMATCH: checkpoint {existing_ckpt.name} has mode={ckpt_mode!r}, "
+                    f"cannot reuse in mode={expected_mode!r}"
+                )
     traces_dir = run_root / "traces"
     traces_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1000,6 +1191,12 @@ def run_v03_batch(
                 ckpt_file = _checkpoint_path(run_root, case_id, sys_label, repeat_id)
                 if ckpt_file.is_file():
                     run_res = json.loads(ckpt_file.read_text(encoding="utf-8"))
+                    ckpt_mode = _infer_checkpoint_mode(run_res)
+                    if ckpt_mode != expected_mode:
+                        raise RuntimeError(
+                            f"CHECKPOINT_MODE_MISMATCH: checkpoint {ckpt_file.name} has mode={ckpt_mode!r}, "
+                            f"cannot reuse in mode={expected_mode!r}"
+                        )
                     checkpoints_reused += 1
                 else:
                     arm_cfg = dict(cfg)
@@ -1013,6 +1210,8 @@ def run_v03_batch(
                     if execute_live and runner is not ev.run_baseline and shared_limiter.call_count > 0:
                         shared_limiter.wait_for_slot()
                     run_res = runner(dict(req), config=arm_cfg)
+                    run_res["mode"] = expected_mode
+                    run_res["dry_run"] = not execute_live
                     reported_calls = (run_res.get("metrics") or {}).get("llm_calls")
                     if (
                         execute_live
@@ -1076,6 +1275,7 @@ def run_v03_batch(
                     "metrics": run_res.get("metrics"),
                     "limitations": run_res.get("limitations"),
                     "trace_path": redacted_trace,
+                    "mode": expected_mode,
                     "dry_run": not execute_live,
                 }
                 public_run_records.append(
@@ -1103,6 +1303,7 @@ def run_v03_batch(
     batch_summary = {
         "schema_version": "v03_batch_v1",
         "executed_at_utc": _utc_now_iso(),
+        "mode": expected_mode,
         "dry_run": not execute_live,
         "arms": arms,
         "cases_sha256": _sha256_file(resolved_cases),
@@ -1131,6 +1332,7 @@ def run_v03_batch(
     public_manifest = {
         "schema_version": "v03_public_runs_v1",
         "exported_at_utc": _utc_now_iso(),
+        "mode": expected_mode,
         "dry_run": not execute_live,
         "holdout_redacted": has_holdout,
         "cases_sha256": _sha256_file(resolved_cases),
@@ -1151,6 +1353,7 @@ def run_v03_batch(
         "checkpoints_reused": checkpoints_reused,
         "total_runs": len(public_run_records),
         "holdout_redacted": has_holdout,
+        "mode": expected_mode,
         "dry_run": not execute_live,
         "templates": template_paths,
     }
@@ -1345,12 +1548,18 @@ def merge_v03_scores(
         key=lambda r: (r["case_id"], int(r["repeat_id"]), r["system"], r["evaluator"], r["metric"]),
     )
     out_file = ev.write_scores_csv(output_path, ordered_rows)
+    batch_summary_file = run_root / "batch_summary.json"
+    detected_mode: str | None = None
+    if batch_summary_file.is_file():
+        detected_mode = _infer_checkpoint_mode(json.loads(batch_summary_file.read_text(encoding="utf-8")))
     return {
         "scores_path": str(out_file),
         "total_rows": len(ordered_rows),
         "evaluators": dict(sorted(Counter(r["evaluator"] for r in ordered_rows).items())),
         "agreement_path": agreement_file,
         "agreement": agreement,
+        "mode": detected_mode,
+        "dry_run": detected_mode == MODE_DRY_RUN,
     }
 
 
@@ -1377,13 +1586,62 @@ def _select_human_evaluator(score_rows: list[dict[str, str]]) -> str | None:
     return None
 
 
+def _detect_dry_run_report(
+    all_rows: list[dict[str, str]],
+    scores_path: str | Path,
+    *,
+    run_dir: str | Path | None = None,
+    explicit_dry_run: bool | None = None,
+) -> bool:
+    if explicit_dry_run is not None:
+        return bool(explicit_dry_run)
+    for candidate_dir in (Path(run_dir) if run_dir is not None else None, Path(scores_path).parent):
+        if candidate_dir is None:
+            continue
+        summary_file = candidate_dir / "batch_summary.json"
+        if summary_file.is_file():
+            try:
+                mode = _infer_checkpoint_mode(json.loads(summary_file.read_text(encoding="utf-8")))
+                if mode == MODE_DRY_RUN:
+                    return True
+            except (OSError, ValueError):
+                pass
+    for row in all_rows:
+        reason_l = str(row.get("reason") or "").lower()
+        if "dry_run" in reason_l or "dry-run" in reason_l or "simulación" in reason_l or "simulacion" in reason_l:
+            return True
+    return False
+
+
+def _stamp_dry_run_figure(fig: Any, base_suptitle: str, is_dry_run: bool) -> str:
+    if not is_dry_run:
+        fig.suptitle(base_suptitle, fontsize=12)
+        return base_suptitle
+    full_title = f"{SIMULATION_BANNER}\n{base_suptitle}"
+    fig.suptitle(full_title, fontsize=11, fontweight="bold", color="#b91c1c")
+    fig.text(
+        0.5,
+        0.01,
+        SIMULATION_BANNER,
+        ha="center",
+        va="bottom",
+        fontsize=9,
+        fontweight="bold",
+        color="#b91c1c",
+        bbox={"boxstyle": "round,pad=0.25", "facecolor": "#fee2e2", "edgecolor": "#dc2626", "alpha": 0.9},
+    )
+    return full_title
+
+
 def _generate_v03_figures(
     auto_summary: dict[str, Any],
     human_summary: dict[str, Any],
     human_evaluator: str | None,
     auto_rows: list[dict[str, str]],
     figures_dir: Path,
-) -> list[str]:
+    *,
+    is_dry_run: bool = False,
+) -> tuple[list[str], list[dict[str, str]]]:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -1400,6 +1658,7 @@ def _generate_v03_figures(
     )
 
     generated: list[str] = []
+    figure_meta: list[dict[str, str]] = []
     categories = [c for c in ev.VALID_CATEGORIES if any(c in auto_summary.get(s, {}) for s in ("A", "B"))]
     if not categories:
         categories = list(ev.VALID_CATEGORIES)
@@ -1407,7 +1666,7 @@ def _generate_v03_figures(
     colors = {"A": "#b45f3c", "B": "#235789"}
 
     # Figure 1: task_success & biblio_validity by category (primary repeat_id=1)
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.6), layout="constrained")
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 5.1 if is_dry_run else 4.6), layout="constrained")
     for ax, metric, title in (
         (axes[0], "task_success", "Tasa de éxito técnico (task_success)"),
         (axes[1], "biblio_validity", "Validez bibliográfica (biblio_validity)"),
@@ -1436,14 +1695,15 @@ def _generate_v03_figures(
         ax.set_ylabel("Proporción [0, 1]")
         ax.set_title(title)
         ax.legend(frameon=False)
-    fig.suptitle("V03 — Desempeño técnico A vs. B por categoría (repeat_id=1)", fontsize=12)
+    t1 = _stamp_dry_run_figure(fig, "V03 — Desempeño técnico A vs. B por categoría (repeat_id=1)", is_dry_run)
     f1 = figures_dir / "fig1_success_biblio_by_category.png"
     fig.savefig(f1, dpi=160)
     plt.close(fig)
     generated.append(str(f1))
+    figure_meta.append({"path": str(f1), "title": t1})
 
     # Figure 2: Coherence rubric (4 subcriteria + total) A vs. B
-    fig, ax = plt.subplots(figsize=(9.5, 4.8), layout="constrained")
+    fig, ax = plt.subplots(figsize=(9.5, 5.2 if is_dry_run else 4.8), layout="constrained")
     rubric_metrics = [f"coherence_{c}" for c in ev.RUBRIC_CRITERIA]
     if human_evaluator is None or not human_summary:
         ax.axis("off")
@@ -1456,6 +1716,7 @@ def _generate_v03_figures(
             fontsize=11,
             bbox={"boxstyle": "round,pad=0.6", "facecolor": "#f3f4f6", "edgecolor": "#9ca3af"},
         )
+        base_t2 = "V03 — Coherencia metodológica A vs. B (calificación humana pendiente)"
     else:
         x = list(range(len(rubric_metrics)))
         width = 0.36
@@ -1486,15 +1747,17 @@ def _generate_v03_figures(
         ax.set_xticklabels([c.replace("_", "\n") for c in ev.RUBRIC_CRITERIA])
         ax.set_ylim(0, 2.45)
         ax.set_ylabel("Puntaje rúbrica (0–2)")
-        ax.set_title(f"V03 — Coherencia metodológica A vs. B (evaluador={human_evaluator}, repeat_id=1)")
         ax.legend(frameon=False)
+        base_t2 = f"V03 — Coherencia metodológica A vs. B (evaluador={human_evaluator}, repeat_id=1)"
+    t2 = _stamp_dry_run_figure(fig, base_t2, is_dry_run)
     f2 = figures_dir / "fig2_coherence_comparison.png"
     fig.savefig(f2, dpi=160)
     plt.close(fig)
     generated.append(str(f2))
+    figure_meta.append({"path": str(f2), "title": t2})
 
     # Figure 3: Latency (elapsed_s) and LLM calls (llm_calls) A vs. B (primary runs)
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.4), layout="constrained")
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.9 if is_dry_run else 4.4), layout="constrained")
     primary_auto = [r for r in auto_rows if int(r["repeat_id"]) == 1]
     for ax, metric, ylabel, title in (
         (axes[0], "elapsed_s", "Segundos (mediana y rango)", "Latencia de pared (elapsed_s)"),
@@ -1534,13 +1797,14 @@ def _generate_v03_figures(
             ax.text(bar.get_x() + bar.get_width() / 2.0, bar.get_height() + h + top * 0.04, lbl, ha="center", va="bottom", fontsize=9)
         ax.set_ylabel(ylabel)
         ax.set_title(title)
-    fig.suptitle("V03 — Recursos consumidos A vs. B (ejecuciones primarias repeat_id=1)", fontsize=12)
+    t3 = _stamp_dry_run_figure(fig, "V03 — Recursos consumidos A vs. B (ejecuciones primarias repeat_id=1)", is_dry_run)
     f3 = figures_dir / "fig3_resources_latency_calls.png"
     fig.savefig(f3, dpi=160)
     plt.close(fig)
     generated.append(str(f3))
+    figure_meta.append({"path": str(f3), "title": t3})
 
-    return generated
+    return generated, figure_meta
 
 
 def generate_v03_report(
@@ -1550,12 +1814,21 @@ def generate_v03_report(
     figures_dir: str | Path,
     agreement_path: str | Path | None = None,
     freeze_path: str | Path | None = None,
+    run_dir: str | Path | None = None,
+    is_dry_run: bool | None = None,
 ) -> dict[str, Any]:
     """Generate category-sliced V03 summary JSON, Markdown report and Matplotlib figures."""
     all_rows = ev.read_scores_csv(scores_path)
     auto_rows = [r for r in all_rows if r["evaluator"] == "auto"]
     human_eval = _select_human_evaluator(all_rows)
     human_rows = [r for r in all_rows if r["evaluator"] == human_eval] if human_eval else []
+    detected_dry_run = _detect_dry_run_report(
+        all_rows,
+        scores_path,
+        run_dir=run_dir,
+        explicit_dry_run=is_dry_run,
+    )
+    report_mode = MODE_DRY_RUN if detected_dry_run else MODE_LIVE
 
     auto_primary = ev.summarize_scores_by_category(auto_rows, primary_only=True)
     human_primary = ev.summarize_scores_by_category(human_rows, primary_only=True) if human_rows else {}
@@ -1579,11 +1852,21 @@ def generate_v03_report(
 
     out_root = Path(output_dir)
     fig_root = Path(figures_dir)
-    figures = _generate_v03_figures(auto_primary, human_primary, human_eval, auto_rows, fig_root)
+    figures, figure_meta = _generate_v03_figures(
+        auto_primary,
+        human_primary,
+        human_eval,
+        auto_rows,
+        fig_root,
+        is_dry_run=detected_dry_run,
+    )
 
     summary_payload = {
         "schema_version": "v03_report_v1",
         "generated_at_utc": _utc_now_iso(),
+        "mode": report_mode,
+        "dry_run": detected_dry_run,
+        "simulation_warning": SIMULATION_BANNER if detected_dry_run else None,
         "scores_path": str(scores_path),
         "total_score_rows": len(all_rows),
         "freeze": freeze_meta,
@@ -1593,16 +1876,31 @@ def generate_v03_report(
         "summary_repetitions_auto": reps_auto,
         "inter_rater_agreement": agreement,
         "figures": figures,
+        "figure_metadata": figure_meta,
     }
     summary_json_path = _write_json_atomic(out_root / "v03_summary.json", summary_payload)
 
     # Render Markdown report with explicit denominators, N/A and failures
+    title_prefix = f"{SIMULATION_BANNER} " if detected_dry_run else ""
     md_lines = [
-        "# Reporte experimental V03 — Comparación pareada A vs. B",
+        f"# {title_prefix}Reporte experimental V03 — Comparación pareada A vs. B",
         "",
-        f"- **Generado (UTC):** `{summary_payload['generated_at_utc']}`",
-        f"- **Filas en `scores.csv`:** `{len(all_rows)}` (evaluador humano principal: `{human_eval or 'PENDIENTE'}`)",
     ]
+    if detected_dry_run:
+        md_lines.extend(
+            [
+                f"> **AVISO:** {SIMULATION_BANNER}",
+                "",
+            ]
+        )
+    md_lines.extend(
+        [
+            f"- **Modo de ejecución:** `{report_mode}`"
+            + (f" — **{SIMULATION_BANNER}**" if detected_dry_run else ""),
+            f"- **Generado (UTC):** `{summary_payload['generated_at_utc']}`",
+            f"- **Filas en `scores.csv`:** `{len(all_rows)}` (evaluador humano principal: `{human_eval or 'PENDIENTE'}`)",
+        ]
+    )
     if freeze_meta:
         md_lines.extend(
             [
@@ -1696,6 +1994,9 @@ def generate_v03_report(
         "summary_json": str(summary_json_path),
         "report_md": str(report_md_path),
         "figures": figures,
+        "figure_metadata": figure_meta,
+        "mode": report_mode,
+        "dry_run": detected_dry_run,
     }
 
 
@@ -1751,6 +2052,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_report.add_argument("--figures-dir", default=str(ROOT / "results/figures/v03"))
     p_report.add_argument("--agreement-json", default=None)
     p_report.add_argument("--freeze", default=None)
+    p_report.add_argument("--run-dir", default=None, help="Carpeta del lote para detectar modo dry_run vs live.")
+    p_report.add_argument("--dry-run", dest="dry_run", action="store_true", default=None, help="Forzar marcado explícito de simulación.")
 
     return parser
 
@@ -1833,6 +2136,8 @@ def main(argv: list[str] | None = None) -> int:
             figures_dir=args.figures_dir,
             agreement_path=args.agreement_json,
             freeze_path=args.freeze,
+            run_dir=args.run_dir,
+            is_dry_run=args.dry_run,
         )
         print(json.dumps({"command": "report", **res}, ensure_ascii=False))
         return 0

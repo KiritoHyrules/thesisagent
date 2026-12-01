@@ -148,7 +148,11 @@ Si durante la exposición falla la conectividad, ocurre HTTP `429` persistente, 
 
 ## 7. Comando explícito del evaluador experimental `V03` (NO se ejecuta por defecto)
 
-La demostración local **no** dispara el lote experimental `A/B`. El ejecutor `scripts/run_v03.py` es un comando explícito separado que por defecto opera en modo `--dry-run` (sin llamadas a la API) y exige `freeze.json` + `--execute-live` + ruta externa al archivo `cases_holdout.csv` (custodiado fuera del repositorio) para correr el experimento real:
+La demostración local **no** dispara el lote experimental `A/B`. El ejecutor `scripts/run_v03.py` es un comando explícito separado que por defecto opera en modo `--dry-run` (sin llamadas a la API) y exige `freeze.json` + `--execute-live` + ruta externa al archivo `cases_holdout.csv` (custodiado fuera del repositorio) para correr el experimento real. Controles activos del ejecutor:
+- **Aislamiento de modo (`dry_run` vs. `live`):** cada checkpoint y resumen guarda `"mode"`; una corrida `--execute-live` rechaza reutilizar checkpoints generados en `--dry-run` (`CHECKPOINT_MODE_MISMATCH`).
+- **Inmutabilidad post-freeze:** cualquier cambio en `config/project.json`, parámetros efectivos, `repeat_case_ids` o `repetitions` respecto a `freeze.json` falla explícitamente (`FREEZE_MISMATCH`).
+- **Reanudación segura:** al reanudar un lote, las plantillas CSV ya completadas por `I2`/`I3` (rúbrica ciega, relevancia y fundamentación) y el mapeo `blind_id` se preservan sin sobrescribirse.
+- **Marcado de simulación:** cualquier reporte o figura generada desde `--dry-run` se etiqueta visiblemente con `[SIMULACIÓN / DRY-RUN — NO VÁLIDO PARA RESULTADOS FINALES]`.
 
 ```powershell
 # 1. Prueba offline de contrato/flujo sobre dev (0 llamadas a Gemini)
