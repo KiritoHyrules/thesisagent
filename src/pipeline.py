@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from src.data_engine import DataEngine
-from src.m01 import run as run_m01
+from src.m01 import specify_task, run_dialogue
 from src.m02_evidence import build_evidence
 from src.validation import validate_proposal, grounding_hints
 
@@ -45,10 +45,12 @@ def _build_draft(task, session, evidence):
     if history:
         for turn in history:
             dialogue.append({"role": getattr(turn, "role", None), "content": getattr(turn, "content", None)})
-    # methodology and plan derived from dialogue/evidence, not generic filler
+    # leverage dialogue responses instead of generic templates
+    dialogue_text = " ".join(str(t.get("content") or "") for t in dialogue)
     methodology = (
         "Análisis de datos e IA aplicada sobre el corpus recuperado "
-        f"({len(docs)} documentos) alineado al alcance: {scope}"
+        f"({len(docs)} documentos) alineado al alcance: {scope}. "
+        f"Evidencia del diálogo: {dialogue_text[:200]}"
     )
     plan = [{"activity": "Revisión de evidencia y propuesta", "start_week": 1, "end_week": 2}]
     alternatives = []
@@ -58,8 +60,9 @@ def _build_draft(task, session, evidence):
             "rationale": "Seleccionada a partir de los documentos recuperados.",
             "reference_ids": list(ref_ids),
         })
+    camel_turn = dialogue[-1] if dialogue else None
     return {
-        "title": research_interest[:120] or "Propuesta de tesis",
+        "title": research_interest[:80] or "Propuesta de tesis",
         "selected": {
             "title": research_interest[:80] or "Propuesta de tesis",
             "question": research_interest,
@@ -74,7 +77,7 @@ def _build_draft(task, session, evidence):
         },
         "alternatives": alternatives,
         "dialogue_turns": len(dialogue),
-        "camel_turn": dialogue[-1] if dialogue else None,
+        "camel_turn": camel_turn,
     }
 
 
@@ -137,40 +140,47 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     diagnostic = None
     task = None
     session = None
+    budget = None
 
     if client is not None:
         try:
-            m01_result = run_m01(
-                request,
-                {},
-                config=config,
-                client=client,
-                min_pairs=config.get("min_pairs", 1),
-            )
-            task = m01_result.get("task")
-            session = m01_result.get("session")
-            llm_calls = m01_result.get("llm_calls", 0)
-            attempts = m01_result.get("attempts", [])
-            diagnostic = m01_result.get("diagnostic")
+            task, budget = specify_task(request, config=config, client=client)
+            if task is not None and not task.get("clarification_questions"):
+                # grounding preventivo antes de la díada
+                hints = grounding_hints(task, [], rules)
+                evidence = build_evidence(engine, task, grounding_hints=hints)
+                result = run_dialogue(request, task, evidence, config=config, client=client, min_pairs=config.get("min_pairs", 1), budget=budget)
+                task = result.get("task", task)
+                session = result.get("session")
+                llm_calls = result.get("llm_calls", 0)
+                attempts = result.get("attempts", [])
+                diagnostic = result.get("diagnostic")
+            elif task is not None:
+                hints = grounding_hints(task, [], rules)
+                evidence = build_evidence(engine, task, grounding_hints=hints)
         except Exception as exc:  # noqa: BLE001 - provisional boundary
             diagnostic = {"error_type": type(exc).__name__, "message": str(exc)}
 
-    tokens_reported = None
-    camel_turn = None
     if task is not None:
-        # grounding preventivo antes de la díada: rebuild evidence con task query
-        hints = grounding_hints(task, [], rules)
-        evidence = build_evidence(engine, task, grounding_hints=hints)
+        if "evidence" not in locals():
+            hints = grounding_hints(task, [], rules)
+            evidence = build_evidence(engine, task, grounding_hints=hints)
         draft = _build_draft(task, session, evidence)
-        camel_turn = draft.get("camel_turn")
         validation = validate_proposal(draft, task, evidence, rules)
-        # grounding correctivo acotado + revalidación
         findings = validation.get("findings") or []
+        # grounding correctivo mediante sesión acotada y revalidación
         if findings:
             corr_hints = grounding_hints(task, findings, rules)
             evidence["grounding_hints"] = corr_hints
+            # acotada: re-run diálogo con evidencia corregida
+            if client is not None and session is not None:
+                try:
+                    corr_result = run_dialogue(request, task, evidence, config=config, client=client, min_pairs=config.get("min_pairs", 1), budget=budget)
+                    session = corr_result.get("session", session)
+                    draft = _build_draft(task, session, evidence)
+                except Exception as exc:  # noqa: BLE001
+                    diagnostic = {"error_type": type(exc).__name__, "message": str(exc)}
             validation = validate_proposal(draft, task, evidence, rules)
-        tokens_reported = (session is not None and getattr(session, "calls", None)) or llm_calls
     else:
         evidence = build_evidence(engine, {"retrieval_query": request.get("query", "")})
         draft = {"selected": None, "alternatives": []}
@@ -193,7 +203,22 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     if validation.get("status") not in (None, "PASS"):
         limitations.append(f"Validación: {validation.get('status')}")
 
+    # trace_path: generate trace.jsonl
     trace_path = None
+    results_dir = config.get("results_dir")
+    if results_dir:
+        try:
+            rdir = Path(results_dir)
+            rdir.mkdir(parents=True, exist_ok=True)
+            trace_path = str(rdir / f"trace_{request.get('request_id')}.jsonl")
+            with open(trace_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"event": "task_spec", "task": task}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"event": "evidence", "documents": len(evidence.get("documents") or [])}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({"event": "validation", "status": validation.get("status")}, ensure_ascii=False) + "\n")
+        except OSError:
+            trace_path = None
+
+    camel_turn = draft.get("camel_turn") if isinstance(draft, dict) else None
     run_result = {
         "run_id": request.get("request_id"),
         "request_id": request.get("request_id"),
@@ -205,7 +230,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "validation": validation,
         "report": None,
         "camel_turn": camel_turn,
-        "tokens_reported": tokens_reported,
+        "tokens_reported": None,
         "metrics": {
             "llm_calls": llm_calls,
             "max_calls": config.get("max_calls"),
