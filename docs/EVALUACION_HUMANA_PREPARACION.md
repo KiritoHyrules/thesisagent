@@ -1,6 +1,6 @@
 # Preparación de evaluación humana V03
 
-Estado: procedimiento preparado; sin calificaciones V03. Alex coordina integración, freeze y auditoría final E04. Farid ya tiene la custodia local verificada y ejecutará V03 después del freeze y de acordar el alcance; también consolida entregables y prepara la evaluación humana. I2 comprobó el original en hod/cases_holdout.csv: 8 075 bytes y SHA-256 coincidente con el de César, sin abrir consultas. Fecha: 1 diciembre 2026.
+Estado vigente: V03 live completado (16 checkpoints); evaluación humana pendiente. Incidente TLS y cambio de entorno documentados en results/i2/v03/README.md. Se generaron plantillas de 16 propuestas y 40 posiciones de recuperación por canal; no equivalen a juicios realizados. Los requisitos previos siguientes se conservan como procedimiento y no como ejecución pendiente. Alex coordina integración, freeze y auditoría final E04. Farid conserva la custodia local verificada y ya ejecutó V03 con alcance acordado antes del freeze; también consolida entregables y prepara la evaluación humana. I2 comprobó el original en hod/cases_holdout.csv: 8 075 bytes y SHA-256 coincidente con el de César, sin abrir consultas. Fecha: 1 diciembre 2026.
 
 ## Antes de evaluar
 
@@ -47,4 +47,4 @@ Alex conserva la clave de brazos y consolida mediante el subcomando score del ru
 
 ## Constancia de holdout disponible
 
-Issue #9, comentario 7315591371 de César: custodia 2026-12-01T09:30:59-05:00; 8 casos (3 normal, 2 ambiguous, 2 restricted, 1 out_of_scope); SHA-256 1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec. Farid confirmó recepción local en hod/cases_holdout.csv, tamaño de 8 075 bytes y hash exacto. Constancia reproducible en results/i2/holdout_custody_verified.json. No se abrió el contenido durante esta preparación ni se lanzó el experimento.
+Issue #9, comentario 7315591371 de César: custodia 2026-12-01T09:30:59-05:00; 8 casos (3 normal, 2 ambiguous, 2 restricted, 1 out_of_scope); SHA-256 1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec. Farid confirmó recepción local en hod/cases_holdout.csv, tamaño de 8 075 bytes y hash exacto. Constancia reproducible en results/i2/holdout_custody_verified.json. En la verificación inicial no se abrieron consultas. Posteriormente el runner ejecutó el holdout original; las consultas y salidas completas permanecen privadas.

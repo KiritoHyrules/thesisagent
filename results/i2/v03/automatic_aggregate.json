@@ -1,0 +1,78 @@
+{
+  "schema": "i2_v03_automatic_aggregate_v1",
+  "exported_at_utc": "2026-12-02T00:14:08.735845+00:00",
+  "batch_id": "v03-20261201-190714",
+  "mode": "live",
+  "code_sha": "30a0c915c80aba1d8f6b3fb1b07655c5a4215e7b",
+  "tree_sha": "32770c29ad9795577362f176df48900f9b23adf3",
+  "freeze_sha256": "6992be368a020b0cf98bfdc3a3b077c165e78d26e2243dc1e03e99c9693db85b",
+  "holdout_sha256": "1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec",
+  "scope": {
+    "cases": 8,
+    "paired_runs": 16,
+    "repetitions_per_case": 1,
+    "variability_estimated": false
+  },
+  "category_counts": {
+    "ambiguous": 2,
+    "normal": 3,
+    "out_of_scope": 1,
+    "restricted": 2
+  },
+  "arms": {
+    "A": {
+      "runs": 8,
+      "statuses": {
+        "FAILED": 2,
+        "PARTIAL": 3,
+        "NEEDS_CLARIFICATION": 3
+      },
+      "validation_statuses": {
+        "PASS": 2,
+        "REVISE": 1,
+        "INSUFFICIENT": 5
+      },
+      "elapsed_s_mean": 8.482,
+      "elapsed_s_median": 4.999,
+      "elapsed_s_sum": 67.858,
+      "llm_calls_checkpointed": 9,
+      "api_errors_checkpointed": 2,
+      "tokens_reported_sum_known": 14432,
+      "runs_without_token_report": 2,
+      "retries_checkpointed": 0
+    },
+    "B": {
+      "runs": 8,
+      "statuses": {
+        "SUCCESS": 2,
+        "PARTIAL": 2,
+        "NEEDS_CLARIFICATION": 4
+      },
+      "validation_statuses": {
+        "PASS": 2,
+        "NOT_REPORTED": 5,
+        "REVISE": 1
+      },
+      "elapsed_s_mean": 17.127,
+      "elapsed_s_median": 7.055,
+      "elapsed_s_sum": 137.016,
+      "llm_calls_checkpointed": 27,
+      "api_errors_checkpointed": 0,
+      "tokens_reported_sum_known": 78767,
+      "runs_without_token_report": 0,
+      "retries_checkpointed": 0
+    }
+  },
+  "checkpoints_executed_on_resume": 13,
+  "checkpoints_reused": 3,
+  "human_evaluation_complete": false,
+  "comparative_quality_conclusion": null,
+  "limitations": [
+    "Two arm A TLS infrastructure failures preserved in the original checkpoints.",
+    "The local Python CA bundle was aligned with server-auth trusted Windows certificate stores after interruption; TLS verification stayed enabled. Frozen production code was not changed.",
+    "An in-flight arm B execution was interrupted before checkpointing; reported calls/tokens cover completed checkpoints and can undercount actual provider usage.",
+    "No repetitions: run-to-run variability not estimated.",
+    "No human relevance/grounding/rubric scores or consensus available yet.",
+    "Operational status SUCCESS/PASS is not human approval of a thesis proposal; no superiority claim is warranted."
+  ]
+}
