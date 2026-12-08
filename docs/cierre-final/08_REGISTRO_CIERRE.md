@@ -6,15 +6,15 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-04 done → CF-05.1 (notebook: entorno, bundle y arranque)
-- Última microtarea verificada: CF-04.1–.4 (U01–U13, O10); G1 offline
+- Tarjeta activa / microtarea: CF-05 done → CF-06.1 (paquete técnico reproducible y guía)
+- Última microtarea verificada: CF-05.1–.8 (N01–N18, O13); G3 local
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-05.1 → N01, N02, N03
-- Último comando y resultado real: modular `Ran 225 tests` OK; monolito `192 ran, 0 failures, 0 errors`, 1 skip
-- Evidencia sanitizada (ruta y versión): `src/gui.py`, `Iniciar_ThesisAgent.bat`, `tests/test_cf04_gui.py`
-- Siguiente acción exacta: `foco.py show CF-05.1` y leer sus 2 partes
-- Bloqueo / acción humana / trabajo independiente habilitado: revisión visual manual y G2/G3 requieren a Alex
-- G0/G1/G2/G3/G4: G0 PASS; G1 offline PASS con revisión visual pendiente; G2–G4 PENDING
+- Contrato / IDs aplicables: CF-06.1 → D01, D02, D03, R14
+- Último comando y resultado real: modular `Ran 233 tests` OK; notebook local y desde ZIP limpio: 0 errores, 26 celdas de código, 15 figuras
+- Evidencia sanitizada (ruta y versión): `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (sha `5d93fa7e…`), bundle `9b24f892…`
+- Siguiente acción exacta: `foco.py show CF-06.1` y leer su parte
+- Bloqueo / acción humana / trabajo independiente habilitado: G3 Colab real y G2 requieren a Alex; revisión visual manual pendiente
+- G0/G1/G2/G3/G4: G0 PASS; G1 offline PASS; G3 local PASS / Colab PENDING; G2 y G4 PENDING
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
 
@@ -32,7 +32,7 @@ Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo
 | Python y versiones reales | Global `Python 3.15.2`; `uv 0.13.9`; repo `.venv` creado con CPython `3.12.16` (semilla pip) e instalado `requirements-common.lock.txt`; `pip check` → `No broken requirements found`. |
 | MCP dev: CodeGraph (raíz/índice), Context7 (herramientas/versión), Engram (proyecto/hooks); fallback | CodeGraph: herramienta MCP expuesta, **sin `.codegraph/` en la raíz** → NO INDEX; no se inicializa (13 §2: autorización y privacidad) → búsqueda local `Select-String`/lectura directa. Context7: `resolve-library-id` y `query-docs` expuestas → DISPONIBLE (sin lookup de prueba). Engram: `mem_current_project` → `thesisagent`, `git_remote`, cwd coincide → DISPONIBLE. Ninguno es dependencia del producto. |
 | Demos/diagnósticos/trazas disponibles | Solo las dos nombradas: `resultados/demo-20261201-194638.json` (NEEDS_CLARIFICATION, 2 llamadas, 470 tokens, 0 sesiones, traza 38 108 ms) y `demo-20261201-195055.json` (PARTIAL/`task_spec_missing`, `diagnostic.stage=task_specification_decode`, `ValueError`, HTTP 200, 1 llamada, 533 tokens, 3.328 s), más `trace-demo-01.jsonl` (8 eventos) y `resultados/verificacion-*.json`. |
-| Notebook existente (si alguno) | No existe `.ipynb` en el repositorio. G3 se construye en CF-05. |
+| Notebook existente (si alguno) | No existía en CF-01; creado y ejecutado en CF-05 (`notebooks/`). |
 | Estado Kanban histórico relevante | CF-01 Ready (01 §3). CF-02–CF-08 Backlog. `PR #31` bloqueado para fusión, no para lectura. |
 
 **Enunciado PC4.** `PC4.pdf` no está en el repositorio; se localizó en `C:\Users\alexa\Downloads\PC4.pdf` (8 páginas) y se extrajo su texto localmente con `pypdf`. Entregable 3 exige `main.py` único, `README.md` (descripción, fases, pasos) y `requirements.txt`; arquitectura mínima de 6 agentes nombrados. No se copió al repositorio.
@@ -174,6 +174,16 @@ Siguiente acción / responsable:
 - **Limitación:** la revisión visual manual (contraste, teclado, scroll real) no se ejecutó en esta sesión sin pantalla; queda para Alex antes de G2/G4. No se probó una ejecución viva desde la GUI.
 - **Siguiente acción:** CF-05.1.
 
+### CF-05.1–.8 — Notebook analítico CRISP-ML(Q) (Done; Colab remoto pendiente)
+- **Estado:** Done local (N01–N18, O13); G3 local PASS, G3 Colab remoto PENDIENTE de Alex. 2026-12-08.
+- **Artefacto:** `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (33 celdas, 26 de código, salidas reales), generado por `scripts/build_notebook.py`, ejecutado con `nbclient`; SHA-256 `5d93fa7eec01088f9ab16b058fc4e793d20552cb4cd0a9f7cae5d0c31fb0908f`.
+- **Cobertura:** NB00–NB28 (29 bloques) y VIS01–VIS18 (18 grupos); fases CRISP-ML(Q) con preguntas, método, resultado, interpretación dinámica, límites y handoffs. El notebook importa el `DataEngine` real, `build_evidence`, `load_research_inventory`, `validate_proposal` y la ruta `run_pipeline(client=None)`; no importa GUI, no llama a Gemini y no usa holdout.
+- **Contenido verificado con salidas reales:** corpus 119/14 campos/hash; 73 sin resumen (61,34 %); ranking determinista y OOV vacío; consulta editable; EvidencePack y líneas preliminares separadas; Precision@5 DEV 0,20/0,80/0,80 (tres consultas I2, sin juicio independiente); contraste válido/ajena/sin evidencia; agregados públicos V03 por brazo; simulación de admisión R=20/23; paridad local/producto (IDs y scores idénticos, diferencia 0.0); riesgos; matriz NB/VIS calculada.
+- **Bundle:** `results/dist/ThesisAgent_Colab.zip` (32 archivos, 628 411 bytes, SHA-256 `9b24f89277ea0533bd4908fa3905b30822d3b84d8a987d0e859b3e69f901c170`), con allowlist explícita, sin claves, `.venv`, `.git`, holdout, ledger ni resultados privados; validación de rutas/tamaño. `notebooks/GUIA_COLAB.md` y `requirements-analytic.txt` incluidos.
+- **Comandos y resultados:** `scripts/build_notebook.py` → ejecución local sin errores; extracción del ZIP a un directorio temporal ajeno y ejecución completa → `0 errores`, 26 celdas de código, 15 figuras; `tests.test_cf05_notebook` → 8 OK; suite modular `Ran 233 tests`, OK.
+- **Limitación:** no se ejecutó en Colab remoto (requiere a Alex); la revisión visual manual del notebook ejecutado no se realizó en esta sesión. No se afirma reproducción exacta en Colab hasta probarla.
+- **Siguiente acción:** CF-06.1.
+
 ## Decisiones y desviaciones
 
 | ID | Fecha | Problema | Evidencia | Alternativas | Decisión y razón | Impacto en experimento/release | Aprobación si requerida |
@@ -221,7 +231,7 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 | G1 offline | PASS con limitación | Modular 225/225; monolito 192/192; GUI headless render y export; 0 HTTP en modo local | Revisión visual manual (Alex) |
 | G1 offline | PENDIENTE | — | — |
 | G2 demo real GUI | PENDIENTE | — | Alex autoriza e introduce clave en GUI |
-| G3 notebook local | PENDIENTE | — | — |
+| G3 notebook local | PASS | Notebook ejecutado localmente (0 errores) y desde ZIP limpio; 18 VIS | Revisión visual manual (Alex) |
 | G3 Colab remoto | PENDIENTE | — | Alex ejecuta si agente no puede acceder |
 | G4 paquete | PENDIENTE | — | confirmar recepción y envío |
 
@@ -271,7 +281,7 @@ Preservar 08 existente al importar por diff. Registrar políticas nuevas y su co
 | Pruebas de ausencia de red en arranque, local, exportación y notebook | PENDIENTE | — |
 | Demo viva G2: versión, run ID, intentos, tokens conocidos/faltantes, latencia, estado, dictamen | PENDIENTE | — |
 | Si G2 falla: diagnóstico, nueva autorización o decisión de usar contingencia sin más llamadas | PENDIENTE | — |
-| G3 y revisión interpretativa de recursos/risks O13 | PENDIENTE | — |
+| G3 y revisión interpretativa de recursos/risks O13 | PASS local / revisión visual pendiente | Notebook CF-05 | Alex revisa visualmente |
 | Manual, manifiesto, riesgo residual O14 | PENDIENTE | — |
 
 Matriz de riesgos operativa: usar OP01–OP22 de 10. Para cada fila registrar `ID | estado (ABIERTO / CONTROL PROBADO / PARCIAL / ACEPTADO CON LÍMITE) | control y versión | criterio O/R/U/N/D | evidencia redactada | riesgo residual | siguiente acción y responsable`. No declarar mitigado por especificación escrita; no convertir riesgos del proveedor en cerrados por mock. Enlazar riesgos históricos existentes sin sobrescribirlos. Registrar solo datos no sensibles de preflight necesarios para reproducibilidad; no almacenar dashboard/captura de cuenta o ledger real en Git/ZIP. El costo y la capacidad real del proveedor son desconocidos si no se observan. El uso local no sustituye al panel. El modelo alternativo no está probado.
