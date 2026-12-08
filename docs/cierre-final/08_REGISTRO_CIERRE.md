@@ -186,9 +186,9 @@ Siguiente acción / responsable:
 
 ### CF-06.1–.2 — Paquete técnico, manifest y riesgos residuales (Done)
 - **Estado:** Done (D01–D05, O14). 2026-12-08.
-- **Paquete:** `C:\Users\alexa\Desktop\Ciclo 26-1\Analitica de Datos\PC4\delivery\v16\ThesisAgentAI` (52 archivos) con `main.py` monolítico de 9 480 líneas (SHA-256 `20bc30e360b23b276b0579ae71688a4b1ed688ae08e05586279bc8ddf74cf997`), `Iniciar_ThesisAgent.bat`, `ejecutar_consulta.ps1` (clave enmascarada, sin argv), README del estudiante, `requirements.txt` directo + `requirements-lock.txt`, config/data/evaluation/evidencias, pruebas de producto y adaptadores.
+- **Paquete:** `C:\Users\alexa\Desktop\Ciclo 26-1\Analitica de Datos\PC4\delivery\v16\ThesisAgentAI` (52 archivos) con `main.py` monolítico de 9 480 líneas (SHA-256 `0658ec6194376f1bea5396fcc3a7df57ae00aa27a8df6ad6dac204a8b5c8ac77`, release `a32120a`), `Iniciar_ThesisAgent.bat`, `ejecutar_consulta.ps1` (clave enmascarada, sin argv), README del estudiante, `requirements.txt` directo + `requirements-lock.txt`, config/data/evaluation/evidencias, pruebas de producto y adaptadores.
 - **Instalación limpia:** copia del paquete a un directorio temporal, `uv venv --python 3.12.16`, `uv pip install -r requirements.txt`, `uv pip check` → compatible, `import main` OK, `--version` 3.12.16. Smoke local desde CWD ajeno → artefactos en el paquete. Suite del paquete → `Ran 108 tests`, OK.
-- **ZIP:** `ThesisAgentAI_v16.zip` SHA-256 `9cd9d48452355e735e69a6d2868d05dda0959f24d062de4bd35ccf88730e0199` (232 443 bytes); soporte académico `Soporte_Academico_PC4_v16.zip` SHA-256 `4f72a25e0c6e99bbcdf42b23f703e68e8fa44691cfeca1c82c01708f3a3bb925`. Sin entradas duplicadas, absolutas, `..`, `.venv`, `.git`, holdout, ledger o caches.
+- **ZIP:** `ThesisAgentAI_v16.zip` SHA-256 `0655c91ee7e6332c457cbc5c24570e75bc7f87685910257a2713882a1be1199e` (232 439 bytes); soporte académico `Soporte_Academico_PC4_v16.zip` SHA-256 `0db445301594239b6f33df43dbb2f756932fd612d27af192ed24be5d09fc3d46`. Sin entradas duplicadas, absolutas, `..`, `.venv`, `.git`, holdout, ledger o caches.
 - **Manifest:** `MANIFEST.json` enumera 52 archivos con bytes y SHA-256 verificados tras extraer, sin auto-hashearse; incluye snapshot/release, corpus, generador y límites. `integration_manifest.json` enlaza notebook/bundle, criterios R15–R18/N17–N18 y limitaciones.
 - **Seguridad (D05):** escaneo por patrones de API keys/constantes asignadas → 0 coincidencias (no muestra contenido); canario sintético detectado en prueba; no se ejecutó auditoría de CVEs y no se declara libre de vulnerabilidades.
 - **Riesgos (O14):** `evidencias/RIESGOS_OP.md` cubre OP01–OP22 con estado, control/evidencia y riesgo residual; no afirma riesgo cero.
@@ -276,8 +276,8 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 ## Rutas finales
 
 - Launcher real: `PC4\delivery\v16\ThesisAgentAI\Iniciar_ThesisAgent.bat`
-- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (9 480 líneas; SHA-256 `20bc30e3…`)
-- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `9cd9d484…`, 232 443 bytes)
+- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (9 480 líneas; SHA-256 `0658ec61…`, release `a32120a`)
+- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `0655c91e…`, 232 439 bytes)
 - Notebook .ipynb: `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `5d93fa7e…`) y copia en `PC4\delivery\v16\academic-support\`
 - Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `9b24f892…`, 628 411 bytes)
 - Guía Colab: `PC4\delivery\v16\academic-support\GUIA_COLAB.md`
