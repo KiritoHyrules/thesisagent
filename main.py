@@ -39,7 +39,8 @@ def build_parser():
     parser = argparse.ArgumentParser(
         description="ThesisAgent AI: propuesta preliminar de tesis con evidencia documental",
     )
-    parser.add_argument("--query", required=True, help="interés de investigación en lenguaje natural")
+    parser.add_argument("--query", help="interés de investigación en lenguaje natural")
+    parser.add_argument("--gui", action="store_true", help="abre la ventana del producto en lugar de la CLI")
     parser.add_argument("--career", help="área o carrera declarada")
     parser.add_argument("--skills", help="habilidades declaradas, separadas por coma")
     parser.add_argument("--months", help="meses disponibles (entero positivo)")
@@ -90,6 +91,14 @@ def _build_live_session(args):
 
 def run_cli(argv=None):
     args = build_parser().parse_args(argv)
+    if args.gui:
+        from src.gui import launch
+
+        return launch()
+    if not args.query:
+        build_parser().print_usage(sys.stderr)
+        print("Falta --query (o usa --gui para la ventana).", file=sys.stderr)
+        return 2
     try:
         request = build_request(
             args.query,

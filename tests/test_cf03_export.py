@@ -38,7 +38,7 @@ class MonolithExportTests(unittest.TestCase):
         expected = {
             "agents", "data_engine", "request_adapter", "research_lines", "validation",
             "evaluation", "m01", "m02_evidence", "grounding_agent", "pipeline", "m03",
-            "operation", "local_explore", "run_service", "main",
+            "operation", "local_explore", "run_service", "gui", "main",
         }
         self.assertEqual(set(self.summary["admitted_modules"]), expected)
 

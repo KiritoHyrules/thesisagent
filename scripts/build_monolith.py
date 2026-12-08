@@ -53,6 +53,8 @@ MODULES = [
      "explore, export_markdown: mismo motor, sin cliente, propuesta ni dictamen."),
     ("run_service", "FASE 8D - Servicio de ejecución y persistencia",
      "execute_request, execute_local: una frontera CLI/GUI y artefactos por ejecución."),
+    ("gui", "FASE 8E - Interfaz gráfica Tkinter/ttk",
+     "App, launch: presentación sobre el servicio; sin red al abrir; clave solo en memoria."),
 ]
 
 EVAL_RENAMES = {
@@ -79,6 +81,7 @@ PATH_FIXES = {
     "pipeline": [("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parent")],
     "local_explore": [("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parent")],
     "run_service": [("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parent")],
+    "gui": [("Path(__file__).resolve().parents[1]", "Path(__file__).resolve().parent")],
 }
 
 HEADER = '''"""ThesisAgent AI - distribución monolítica de entrega.
