@@ -32,6 +32,29 @@ def _load_project_config():
         return {}
 
 
+def _safe_trace_stem(run_id: object) -> str:
+    """Return a filename-safe stem so a request id can never escape the results directory."""
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", str(run_id or "RUN_UNKNOWN")).strip("._-")
+    return (stem or "RUN_UNKNOWN")[:120]
+
+
+def _write_trace_atomically(trace_path: str, events: list[dict]) -> None:
+    """Write every event to a sibling temp file and replace the target in one step."""
+    target = Path(trace_path)
+    tmp = target.with_name(f".{target.name}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            for event in events:
+                handle.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n")
+        tmp.replace(target)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
 _PROJECT = _load_project_config()
 
 _DEFAULT_CONFIG = {
@@ -1338,10 +1361,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         try:
             rdir = Path(results_dir)
             rdir.mkdir(parents=True, exist_ok=True)
-            trace_path = str(rdir / f"trace_{request.get('request_id')}.jsonl")
-            with open(trace_path, "w", encoding="utf-8") as f:
-                for evt in trace_events:
-                    f.write(json.dumps(evt, ensure_ascii=False, allow_nan=False) + "\n")
+            trace_path = str(rdir / f"trace_{_safe_trace_stem(run_id)}.jsonl")
+            _write_trace_atomically(trace_path, trace_events)
         except OSError:
             trace_path = None
 

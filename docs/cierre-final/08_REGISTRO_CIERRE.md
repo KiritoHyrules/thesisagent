@@ -6,15 +6,15 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-01 done → CF-02.1 (diagnóstico de demos)
-- Última microtarea verificada: CF-01.1 (G0) — inventario y reconciliación de 8-dic-2026
-- HEAD de trabajo y cambios no committeados: rama `feat/final-product` desde `origin/main` 30a0c91; ver `git status`
-- Contrato / IDs aplicables: CF-01.1 → G0; entradas de CF-02 → R01–R08
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 132 tests`, OK, 50.3 s
-- Evidencia sanitizada (ruta y versión): `docs/cierre-final/08_REGISTRO_CIERRE.md`, inventario G0 abajo
-- Siguiente acción exacta: `foco.py show CF-02.1`, leer su parte y diagnosticar las dos demos
-- Bloqueo / acción humana / trabajo independiente habilitado: G2 (llamada viva) y G3 Colab requieren a Alex; CF-02..CF-06 avanzan offline
-- G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1–G4 PENDING
+- Tarjeta activa / microtarea: CF-02 en curso; CF-02.1 done → CF-02.2 (request y TaskSpec estricto)
+- Última microtarea verificada: CF-02.1 (R01, R05) — causa de las demos reproducida offline
+- HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
+- Contrato / IDs aplicables: CF-02.2 → R02, R03, R04, R06
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 134 tests`, OK
+- Evidencia sanitizada (ruta y versión): `tests/test_cf02_diagnostics.py`, `src/pipeline.py` (traza por ejecución)
+- Siguiente acción exacta: `foco.py show CF-02.2` y leer su parte
+- Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
+- G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
 
@@ -68,6 +68,16 @@ Siguiente acción / responsable:
 - **Criterios de 05 cubiertos:** G0.
 - **Limitación:** no hay índice CodeGraph de este repo; el enunciado no está versionado; G2/G3 requieren a Alex.
 - **Siguiente acción:** CF-02.1.
+
+### CF-02.1 — Diagnóstico de demos y reproducción (Done)
+- **Estado:** Done (R01, R05). 2026-12-08.
+- **Causa demostrada (195055):** `diagnostic.stage=task_specification_decode`, `error_type=ValueError`, `http_status=200`, 1 llamada, 533 tokens. En `src/m01.py:336–368` ese stage solo lanza `ValueError("Invalid task specification")` cuando el JSON **sí** parsea pero incumple el contrato de 4 claves/tipos; un JSON inválido produciría `JSONDecodeError`. Reproducido sin red con `unknowns` como string → diagnóstico idéntico. Causa: respuesta del proveedor sintácticamente JSON pero fuera de esquema.
+- **Causa demostrada (194638):** `NEEDS_CLARIFICATION` legítimo con TaskSpec y `clarification_questions`; `constraints` nulos porque el CLI envía `career/months/skills/data_constraints` vacíos y no propaga `budget/hardware/data_access`. La traza disponible (`resultados/trace-demo-01.jsonl`, 8 eventos) corresponde a esta demo; `trace_CLI` del segundo run la sobreescribió, pérdida registrada sin reconstruir raw.
+- **Cambios mínimos:** traza nombrada por `run_id` (no por `request_id`), saneada a nombre de archivo seguro y escrita de forma atómica (`src/pipeline.py`).
+- **Comando de prueba:** `.venv\Scripts\python.exe -B -m unittest tests.test_cf02_diagnostics -v` → 2 OK; suite completa `Ran 134 tests`, OK.
+- **Criterios cubiertos:** R01 (causa demostrable y diagnóstico redactado), R05 parcial (error distinguible y mock de transporte; el resto de R05 se cubre con los tests de 429/TLS/200 inválido ya existentes y los de CF-03.5).
+- **Limitación:** no se conservó la respuesta raw del proveedor; no se afirma el texto exacto, solo el tipo de fallo y su etapa.
+- **Siguiente acción:** CF-02.2.
 
 ## Decisiones y desviaciones
 
