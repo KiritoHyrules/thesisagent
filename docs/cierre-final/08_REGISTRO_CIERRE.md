@@ -6,13 +6,13 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-03 en curso; CF-03.5 done → CF-03.6 (modo local y contingencia sin API)
-- Última microtarea verificada: CF-03.5 (R12, R13, O04, O05, O06, O07, O09)
+- Tarjeta activa / microtarea: CF-03 en curso; CF-03.6 done → CF-03.7 (regresión agrupada y exportación monolítica)
+- Última microtarea verificada: CF-03.6 (O08, O12)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-03.6 → O08, O12
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 198 tests`, OK
-- Evidencia sanitizada (ruta y versión): `src/m01.py`, `src/pipeline.py`, `src/run_service.py`, `src/request_adapter.py`, `tests/test_cf03_transport.py`
-- Siguiente acción exacta: `foco.py show CF-03.6` y leer su parte
+- Contrato / IDs aplicables: CF-03.7 → R14, R08
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 206 tests`, OK
+- Evidencia sanitizada (ruta y versión): `src/local_explore.py`, `src/run_service.py`, `main.py`, `tests/test_cf03_local.py`
+- Siguiente acción exacta: `foco.py show CF-03.7` y leer su parte
 - Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
 - G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
 
@@ -144,6 +144,15 @@ Siguiente acción / responsable:
 - **Comando de prueba:** `tests.test_cf03_transport` → 12 OK; suite completa `Ran 198 tests`, OK.
 - **Limitación:** el ledger guarda estado técnico del intento, no el desglose de tokens (sí en `RunResult.attempts`); el uso real y la cuota siguen siendo del proveedor.
 - **Siguiente acción:** CF-03.6.
+
+### CF-03.6 — Modo local y contingencia sin API (Done)
+- **Estado:** Done (O08, O12). 2026-12-08.
+- **Modo local:** `src/local_explore.explore` reutiliza el mismo `DataEngine` y `build_evidence` (sin segundo algoritmo), no crea cliente, TaskSpec, propuesta ni dictamen; devuelve documentos Top-5 con ID/título/año/URL/score/resumen, estadísticas, líneas preliminares y limitaciones. Consulta vacía/OOV honesta y ≤16 KiB. `export_markdown` produce «Antecedentes documentales (sin IA generativa)», etiquetado como no-propuesta.
+- **Persistencia y CLI:** `run_service.execute_local` guarda `exploration.json` y `antecedentes.md` en un directorio único; la CLI usa esta ruta por defecto. La prueba parchea `openai.OpenAI` y `httpx.Client` para fallar y la exploración sigue funcionando (sin red).
+- **O12:** un modelo candidato (`gemini-3.5-flash-lite`) se rechaza antes de cualquier HTTP; `config/project.json` y el hash del corpus permanecen en la identidad ratificada. Política registrada: una migración exige decisión de Alex, rama de release nueva, suite offline, prueba viva autorizada y resultados separados; no hay fallback automático.
+- **Comando de prueba:** `tests.test_cf03_local` → 8 OK; suite completa `Ran 206 tests`, OK.
+- **Limitación:** la contingencia con evidencia real grabada depende de una corrida G2 previa; hoy G2 está pendiente.
+- **Siguiente acción:** CF-03.7.
 
 ## Decisiones y desviaciones
 

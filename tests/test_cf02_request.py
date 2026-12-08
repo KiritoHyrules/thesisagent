@@ -120,12 +120,11 @@ class RequestAdapterTests(unittest.TestCase):
 
         captured = {}
 
-        def fake_execute(request, *, client, live_session, ledger):
+        def fake_execute(request, *, results_root=None, engine=None):
             captured["request"] = request
-            captured["client"] = client
             return {"status": "PARTIAL"}
 
-        with patch.object(cli, "execute_request", side_effect=fake_execute), patch.object(
+        with patch.object(cli, "execute_local", side_effect=fake_execute), patch.object(
             cli, "_build_client", return_value=None
         ):
             code = cli.run(
@@ -147,7 +146,7 @@ class RequestAdapterTests(unittest.TestCase):
         self.assertEqual(request["skills"], ["Python", "pandas"])
         self.assertEqual(request["data_constraints"], ["Solo datos públicos"])
         self.assertEqual(request["request_id"], "CLI_TEST")
-        self.assertIsNone(captured["client"])
+        self.assertNotIn("client", captured)
 
 
 class TaskSpecParserTests(unittest.TestCase):

@@ -128,6 +128,54 @@ def _persist_artifacts(run_dir: Path, result: dict) -> dict:
     return {"ok": not errors, "run_dir": str(run_dir), "artifacts": artifacts, "errors": errors}
 
 
+def _new_run_dir(base: Path, run_id: str) -> tuple[Path | None, str | None]:
+    run_dir = base / run_id
+    if run_dir.resolve().parent != base:
+        raise PersistenceError("run directory escapes the results root")
+    if base.exists() and not base.is_dir():
+        return None, "directory_unavailable:NotADirectory"
+    try:
+        run_dir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError as exc:
+        if run_dir.exists():
+            raise PersistenceError(f"run directory already exists: {run_id}") from exc
+        return None, "directory_unavailable:FileExistsError"
+    except OSError as exc:
+        return None, f"directory_unavailable:{type(exc).__name__}"
+    return run_dir, None
+
+
+def execute_local(request: dict, *, results_root: str | Path | None = None, engine: Any = None) -> dict:
+    """Deterministic local exploration persisted with its own labeled report."""
+    from src.local_explore import explore, export_markdown
+
+    if not isinstance(request, dict):
+        raise RequestValidationError("request", "debe ser un objeto construido por el adaptador")
+    run_id = _safe_run_id(request.get("request_id"))
+    base = _resolved_results_root(results_root)
+    result = explore(request.get("query"), engine=engine)
+    result["request_id"] = run_id
+    result["run_id"] = run_id
+    run_dir, directory_error = _new_run_dir(base, run_id)
+    if directory_error is not None:
+        result["storage"] = {"ok": False, "run_dir": None, "artifacts": {}, "errors": [directory_error]}
+        return result
+    artifacts: dict[str, str] = {}
+    errors: list[str] = []
+    try:
+        _atomic_write_json(run_dir / "exploration.json", result)
+        artifacts["exploration_json"] = str(run_dir / "exploration.json")
+    except (OSError, TypeError, ValueError) as exc:
+        errors.append(f"exploration_json:{type(exc).__name__}")
+    try:
+        _atomic_write_text(run_dir / "antecedentes.md", export_markdown(result))
+        artifacts["antecedentes_md"] = str(run_dir / "antecedentes.md")
+    except OSError as exc:
+        errors.append(f"antecedentes_md:{type(exc).__name__}")
+    result["storage"] = {"ok": not errors, "run_dir": str(run_dir), "artifacts": artifacts, "errors": errors}
+    return result
+
+
 def _run_and_persist(
     payload: dict,
     *,
@@ -139,32 +187,18 @@ def _run_and_persist(
     admission: Any = None,
     live_session: Any = None,
 ) -> dict:
-    run_dir = base / run_id
-    if run_dir.resolve().parent != base:
-        raise PersistenceError("run directory escapes the results root")
-    run_config = {**(config or {}), "client": client, "run_id": run_id, "results_dir": str(run_dir)}
+    run_config = {**(config or {}), "client": client, "run_id": run_id}
     if ledger is not None:
         run_config["ledger"] = ledger
         if live_session is not None:
             run_config.setdefault("rate_limiter", _live_rate_limiter(live_session, ledger))
             run_config.setdefault("tpm", int(live_session.tpm))
-    directory_error = None
-    if base.exists() and not base.is_dir():
-        directory_error = "directory_unavailable:NotADirectory"
-    else:
-        try:
-            run_dir.mkdir(parents=True, exist_ok=False)
-        except FileExistsError as exc:
-            if run_dir.exists():
-                raise PersistenceError(f"run directory already exists: {run_id}") from exc
-            directory_error = "directory_unavailable:FileExistsError"
-        except OSError as exc:
-            directory_error = f"directory_unavailable:{type(exc).__name__}"
+    run_dir, directory_error = _new_run_dir(base, run_id)
     if directory_error is not None:
         result = run_pipeline(payload, config={**run_config, "results_dir": None})
         result["storage"] = {"ok": False, "run_dir": None, "artifacts": {}, "errors": [directory_error]}
     else:
-        result = run_pipeline(payload, config=run_config)
+        result = run_pipeline(payload, config={**run_config, "results_dir": str(run_dir)})
         result["storage"] = _persist_artifacts(run_dir, dict(result))
     if admission is not None:
         result["admission"] = admission.as_dict()

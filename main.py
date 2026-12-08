@@ -14,7 +14,7 @@ import sys
 
 from src.operation import AdmissionError, Ledger, OperationError
 from src.request_adapter import RequestValidationError, build_request
-from src.run_service import PersistenceError, execute_request
+from src.run_service import PersistenceError, execute_local, execute_request
 
 
 def _build_client():
@@ -125,12 +125,15 @@ def run(argv=None):
 
     ledger = Ledger(args.ledger) if args.ledger else None
     try:
-        result = execute_request(
-            request,
-            client=client,
-            live_session=live_session,
-            ledger=ledger,
-        )
+        if live_session is None:
+            result = execute_local(request)
+        else:
+            result = execute_request(
+                request,
+                client=client,
+                live_session=live_session,
+                ledger=ledger,
+            )
     except AdmissionError as error:
         print(f"Ejecución viva bloqueada — {error}", file=sys.stderr)
         return 4

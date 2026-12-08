@@ -283,17 +283,15 @@ class ServiceAdmissionTests(unittest.TestCase):
 
         captured = {}
 
-        def fake_execute(request, *, client, live_session, ledger):
-            captured["client"] = client
-            captured["live_session"] = live_session
+        def fake_local(request, *, results_root=None, engine=None):
+            captured["request"] = request
             return {"status": "PARTIAL"}
 
         with patch.dict(os.environ, {"LLM_API_KEY": "synthetic"}, clear=True), patch.object(
-            cli, "execute_request", side_effect=fake_execute
-        ):
+            cli, "execute_local", side_effect=fake_local
+        ), patch.object(cli, "execute_request", side_effect=AssertionError("no live run")):
             self.assertEqual(cli.run(["--query", "Idea"]), 0)
-        self.assertIsNone(captured["client"])
-        self.assertIsNone(captured["live_session"])
+        self.assertEqual(captured["request"]["query"], "Idea")
 
 
 class _StubEngine:
