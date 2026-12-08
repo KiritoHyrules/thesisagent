@@ -6,14 +6,14 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-02 en curso; CF-02.1 done → CF-02.2 (request y TaskSpec estricto)
-- Última microtarea verificada: CF-02.1 (R01, R05) — causa de las demos reproducida offline
+- Tarjeta activa / microtarea: CF-02 en curso; CF-02.2 done → CF-02.3 (cierre, validación y reporte)
+- Última microtarea verificada: CF-02.2 (R02, R03, R04, R06)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-02.2 → R02, R03, R04, R06
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 134 tests`, OK
-- Evidencia sanitizada (ruta y versión): `tests/test_cf02_diagnostics.py`, `src/pipeline.py` (traza por ejecución)
-- Siguiente acción exacta: `foco.py show CF-02.2` y leer su parte
-- Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
+- Contrato / IDs aplicables: CF-02.3 → R07, R08
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 145 tests`, OK
+- Evidencia sanitizada (ruta y versión): `src/request_adapter.py`, `src/m01.py`, `main.py`, `tests/test_cf02_request.py`
+- Siguiente acción exacta: `foco.py show CF-02.3` y leer su parte
+- Bloqueo / acción humana / trabajo independiente habilitado: salida estructurada no verificada en vivo (requiere autorización de Alex); resto offline
 - G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
@@ -78,6 +78,15 @@ Siguiente acción / responsable:
 - **Criterios cubiertos:** R01 (causa demostrable y diagnóstico redactado), R05 parcial (error distinguible y mock de transporte; el resto de R05 se cubre con los tests de 429/TLS/200 inválido ya existentes y los de CF-03.5).
 - **Limitación:** no se conservó la respuesta raw del proveedor; no se afirma el texto exacto, solo el tipo de fallo y su etapa.
 - **Siguiente acción:** CF-02.2.
+
+### CF-02.2 — Request estructurado y TaskSpec estricto (Done)
+- **Estado:** Done (R02, R03, R04, R06). 2026-12-08.
+- **Cambios:** `src/request_adapter.py` construye y valida el request compartido (UUID por intento, `months` entero positivo, `budget` finito ≥ 0 con 0 distinto de null, listas acotadas, `career/hardware/data_access` texto o null); `src/m01.parse_task_spec` exige un único objeto, rechaza claves duplicadas, `NaN`/`Infinity`, objetos múltiples o prosa, claves extra y tipos/longitudes fuera de contrato; el TaskSpecifier envía `response_format` `json_schema` a través de CAMEL y del mismo guard de presupuesto; `main.py` expone los campos estructurados y rechaza entrada inválida con código 2 sin construir cliente.
+- **Comando de prueba:** `tests.test_cf02_request` → 11 OK; suite completa `Ran 145 tests`, OK. Smoke CLI real sin clave: `PARTIAL`, `llm_calls=0`, 5 documentos, traza `trace_CLI_CF022.jsonl`.
+- **Criterios cubiertos:** R02 (`task.constraints` exactos, 0 conservado), R03 (omitidos → null/[], inválido sin red), R04 (válido aceptado; duplicados, no finitos, objetos múltiples y tipos incorrectos rechazados), R06 (aclaración → `NEEDS_CLARIFICATION` con 0 sesiones).
+- **Context7:** consulta única sobre el endpoint OpenAI-compatible de Gemini; la documentación primaria confirma `response_format` y el parseo estructurado. `strict` no está confirmado para este endpoint → no se envía en el TaskSpec; la validación local estricta es la autoridad. El camino de auditoría conserva `strict: True` preexistente: riesgo a comprobar en la corrida viva G2.
+- **Limitación:** la salida estructurada se verificó con transporte mock, no en vivo (sin autorización de cuota).
+- **Siguiente acción:** CF-02.3.
 
 ## Decisiones y desviaciones
 

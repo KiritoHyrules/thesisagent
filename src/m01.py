@@ -20,6 +20,73 @@ _BACKOFF_SECONDS = (5, 10)
 _AUDIT_FIELDS = ("code", "field", "severity", "message", "action")
 _AUDIT_SEVERITIES = ("CRITICAL", "WARNING", "INFO")
 
+_TASK_SPEC_KEYS = ("research_interest", "scope", "unknowns", "clarification_questions")
+_TASK_SPEC_MAX_CHARS = 20000
+_TASK_SPEC_MAX_TEXT = 4000
+_TASK_SPEC_MAX_ITEMS = 20
+_TASK_SPEC_MAX_ITEM_CHARS = 500
+_TASK_SPEC_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "research_interest": {"type": "string"},
+        "scope": {"type": "string"},
+        "unknowns": {"type": "array", "items": {"type": "string"}},
+        "clarification_questions": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": list(_TASK_SPEC_KEYS),
+    "additionalProperties": False,
+}
+# The ratified endpoint is documented to accept ``response_format`` through the
+# OpenAI compatibility layer. ``strict`` is not confirmed for this endpoint, so it
+# is not sent; strict local admission below remains the authority.
+_TASK_SPEC_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {"name": "task_spec", "schema": _TASK_SPEC_SCHEMA},
+}
+
+
+def _reject_json_constant(value):
+    raise ValueError(f"Non-finite JSON constant is not admitted: {value}")
+
+
+def _unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate JSON key is not admitted")
+    return result
+
+
+def parse_task_spec(text) -> dict:
+    """Admit exactly one TaskSpec object with bounded, strict field types."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Empty task specification")
+    if len(text) > _TASK_SPEC_MAX_CHARS:
+        raise ValueError("Task specification exceeds the admitted size")
+    result = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_json_constant)
+    if not isinstance(result, dict):
+        raise ValueError("Task specification must be a single JSON object")
+    if set(result) != set(_TASK_SPEC_KEYS):
+        raise ValueError("Task specification keys do not match the admitted schema")
+    for key in _TASK_SPEC_KEYS[:2]:
+        value = result[key]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{key} must be a non-empty string")
+        if len(value) > _TASK_SPEC_MAX_TEXT:
+            raise ValueError(f"{key} exceeds the admitted length")
+    for key in _TASK_SPEC_KEYS[2:]:
+        value = result[key]
+        if not isinstance(value, list) or len(value) > _TASK_SPEC_MAX_ITEMS:
+            raise ValueError(f"{key} must be a bounded list of strings")
+        if any(
+            not isinstance(item, str)
+            or not item.strip()
+            or len(item) > _TASK_SPEC_MAX_ITEM_CHARS
+            for item in value
+        ):
+            raise ValueError(f"{key} must contain bounded non-empty strings")
+    return {key: result[key] for key in _TASK_SPEC_KEYS}
+
+
 
 class EmptyCompletionError(ValueError):
     """The response contains no usable text for the current role."""
@@ -96,6 +163,7 @@ class _Budget:
         self.http_status = None
         self.diagnostic = None
         self.tokens_reported = None
+        self.response_format = None
 
     def _now(self) -> float:
         if self.rate_limiter is not None:
@@ -113,6 +181,8 @@ class _Budget:
     def create(self, **kwargs):
         self.stage = "provider_request"
         self.http_status = None
+        if self.response_format is not None and "response_format" not in kwargs:
+            kwargs = {**kwargs, "response_format": self.response_format}
         response = self._request_with_backoff(kwargs)
         self.stage = "provider_response"
         self.http_status = response.status_code
@@ -216,13 +286,18 @@ def _capture_diagnostic(budget: _Budget, exc: Exception, *, phase: str, role: st
     }
 
 
-def _complete_with_backend(backend, budget: _Budget, system: str, payload: str) -> str:
+def _complete_with_backend(backend, budget: _Budget, system: str, payload: str, *, response_format=None) -> str:
     budget.stage = "camel_backend"
     budget.http_status = None
-    answer = backend.run([
-        {"role": "system", "content": system},
-        {"role": "user", "content": payload},
-    ])
+    previous_format = budget.response_format
+    budget.response_format = response_format
+    try:
+        answer = backend.run([
+            {"role": "system", "content": system},
+            {"role": "user", "content": payload},
+        ])
+    finally:
+        budget.response_format = previous_format
     budget.stage = "provider_response"
     return _completion_text(answer)
 
@@ -344,25 +419,17 @@ def specify_task(request, *, config, client):
     from camel.prompts import TextPrompt
 
     task_prompt = TextPrompt(TASK_SPECIFIER_PROMPT).format()
-    task_keys = ("research_interest", "scope", "unknowns", "clarification_questions")
+    task_keys = _TASK_SPEC_KEYS
     try:
         text = _complete_with_backend(
             backend,
             budget,
             f"{task_prompt} Return JSON with these keys: {', '.join(task_keys)}.",
             json.dumps(request, ensure_ascii=False),
+            response_format=_TASK_SPEC_RESPONSE_FORMAT,
         )
         budget.stage = "task_specification_decode"
-        result = json.loads(text)
-        if (
-            not isinstance(result, dict)
-            or not all(isinstance(result.get(key), str) and result[key].strip() for key in task_keys[:2])
-            or not all(
-                isinstance(result.get(key), list) and all(isinstance(x, str) for x in result[key])
-                for key in task_keys[2:]
-            )
-        ):
-            raise ValueError("Invalid task specification")
+        result = parse_task_spec(text)
     except Exception as exc:
         budget.diagnostic = _capture_diagnostic(budget, exc, phase="task_specification", role="task_specifier")
         return None, budget

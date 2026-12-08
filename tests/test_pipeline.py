@@ -707,7 +707,13 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(messages), 9)
         self.assertEqual(result["metrics"]["llm_calls"], 9)
         self.assertTrue(all(r["model"] == "gemini-3.1-flash-lite" for r in requests))
-        self.assertEqual([i for i, r in enumerate(requests) if "response_format" in r], [4, 8])
+        self.assertEqual([i for i, r in enumerate(requests) if "response_format" in r], [0, 4, 8])
+        spec_format = requests[0]["response_format"]
+        self.assertEqual(spec_format["json_schema"]["name"], "task_spec")
+        self.assertEqual(
+            spec_format["json_schema"]["schema"]["required"],
+            ["research_interest", "scope", "unknowns", "clarification_questions"],
+        )
         for i in (4, 8):
             response_format = requests[i]["response_format"]
             self.assertEqual(response_format["type"], "json_schema")
