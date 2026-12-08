@@ -6,15 +6,15 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-03 done → CF-04.1 (ventana mínima, lanzador y entrada)
-- Última microtarea verificada: CF-03.7 (R14, R08)
+- Tarjeta activa / microtarea: CF-04 done → CF-05.1 (notebook: entorno, bundle y arranque)
+- Última microtarea verificada: CF-04.1–.4 (U01–U13, O10); G1 offline
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-04.1 → U01, U03, U04
-- Último comando y resultado real: modular `Ran 211 tests` OK; monolito `178 ran, 0 failures, 0 errors` OK
-- Evidencia sanitizada (ruta y versión): `scripts/build_monolith.py`, `scripts/verify_monolith.py`, `tests/test_cf03_export.py`, `results/dist/build_report.json`
-- Siguiente acción exacta: `foco.py show CF-04.1` y leer su parte
-- Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
-- G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 motor+offline en curso; G2–G4 PENDING
+- Contrato / IDs aplicables: CF-05.1 → N01, N02, N03
+- Último comando y resultado real: modular `Ran 225 tests` OK; monolito `192 ran, 0 failures, 0 errors`, 1 skip
+- Evidencia sanitizada (ruta y versión): `src/gui.py`, `Iniciar_ThesisAgent.bat`, `tests/test_cf04_gui.py`
+- Siguiente acción exacta: `foco.py show CF-05.1` y leer sus 2 partes
+- Bloqueo / acción humana / trabajo independiente habilitado: revisión visual manual y G2/G3 requieren a Alex
+- G0/G1/G2/G3/G4: G0 PASS; G1 offline PASS con revisión visual pendiente; G2–G4 PENDING
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
 
@@ -164,6 +164,16 @@ Siguiente acción / responsable:
 - **Limitación:** el artefacto se verificó en `results/dist/` (ignorado); la distribución entregable se regenera en CF-06 desde el commit final.
 - **Siguiente acción:** CF-04.1.
 
+### CF-04.1–.4 — Interfaz gráfica Tkinter, sesión, estados y exportación (Done)
+- **Estado:** Done (U01–U13, O10); G1 offline con revisión visual manual pendiente. 2026-12-08.
+- **Ventana (U01, U03, U04):** `src/gui.py` sobre el servicio compartido; consulta libre multilínea con scroll, carrera/plazo/presupuesto/acceso a datos opcionales, «Sin definir»/«Por determinar» → null, habilidades y hardware desplegables, `0` conservado como presupuesto. `Iniciar_ThesisAgent.bat` usa `%~dp0`, detecta `.venv\Scripts\python.exe`, no pasa claves y muestra diagnóstico si falta el entorno. `python main.py --gui` abre la ventana; abrir no hace red ni exige clave. Tk 8.6 verificado con el intérprete 3.12.
+- **Sesión y worker (U02, U05, O10):** diálogo con clave enmascarada (solo memoria, widget limpiado), modelo ratificado de solo lectura, Free Tier/consentimiento, RPM/TPM/margen/autorización y enlaces AI Studio (solo al clic). Worker en hilo con cola y `after`; botones deshabilitados durante la ejecución (sin doble clic ni doble HTTP); cierre con ejecución activa pregunta si esperar; actividad real al terminar, sin progreso inventado.
+- **Estados (U06, U07, U08, U10):** TaskSpec y preguntas reales; «Complementar y reintentar» construye una **nueva** consulta con contexto y nuevo intento explícito; `selected` se muestra solo si existe; `validation=null` se rotula «no ejecutada»; FAILED/PARTIAL no se presentan como éxito; el estado del motor no se reinterpreta.
+- **Evidencia y exportación (U09, U11, U12, U13):** tabla con ID/título/año/score (rotulado «no probabilidad»)/URL, estadísticas con denominadores, líneas preliminares separadas, enlaces http(s) solo por doble clic; exportación Markdown UTF-8 atómica con manejo de error; abrir carpeta de resultados; scroll y redimensionado de widgets estándar.
+- **Comando de prueba:** `tests.test_cf04_gui` → 14 OK (incluye render sin proveedor de NEEDS_CLARIFICATION, SUCCESS, PARTIAL/FAILED y local); suite modular `Ran 225 tests`, OK. Monolito regenerado (commit `4ef58ee`): 8 480→9 480 líneas, SHA-256 `5b969c0517cadf96d1cfb931e96245454ecf385e29e736afe47ea12bb5de3ca9`, `192 ran, 0 failures, 0 errors, 1 skipped`.
+- **Limitación:** la revisión visual manual (contraste, teclado, scroll real) no se ejecutó en esta sesión sin pantalla; queda para Alex antes de G2/G4. No se probó una ejecución viva desde la GUI.
+- **Siguiente acción:** CF-05.1.
+
 ## Decisiones y desviaciones
 
 | ID | Fecha | Problema | Evidencia | Alternativas | Decisión y razón | Impacto en experimento/release | Aprobación si requerida |
@@ -208,6 +218,7 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 | Gate | Estado | Evidencia | Acción humana pendiente |
 |---|---|---|---|
 | G0 identidad | PASS con limitaciones | Inventario 08; `foco.py check` OK; corpus y `build_report` coinciden con HEAD; 132/132 tests | Ninguna |
+| G1 offline | PASS con limitación | Modular 225/225; monolito 192/192; GUI headless render y export; 0 HTTP en modo local | Revisión visual manual (Alex) |
 | G1 offline | PENDIENTE | — | — |
 | G2 demo real GUI | PENDIENTE | — | Alex autoriza e introduce clave en GUI |
 | G3 notebook local | PENDIENTE | — | — |
