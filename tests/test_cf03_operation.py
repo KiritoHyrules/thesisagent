@@ -275,7 +275,7 @@ class ServiceAdmissionTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), patch.object(
             cli, "execute_request", side_effect=AssertionError("no execution")
         ):
-            self.assertEqual(cli.run(["--query", "Idea", "--live"]), 4)
+            self.assertEqual(cli.run_cli(["--query", "Idea", "--live"]), 4)
 
     def test_cli_local_mode_ignores_a_configured_key(self):
         import main as cli
@@ -290,7 +290,7 @@ class ServiceAdmissionTests(unittest.TestCase):
         with patch.dict(os.environ, {"LLM_API_KEY": "synthetic"}, clear=True), patch.object(
             cli, "execute_local", side_effect=fake_local
         ), patch.object(cli, "execute_request", side_effect=AssertionError("no live run")):
-            self.assertEqual(cli.run(["--query", "Idea"]), 0)
+            self.assertEqual(cli.run_cli(["--query", "Idea"]), 0)
         self.assertEqual(captured["request"]["query"], "Idea")
 
 

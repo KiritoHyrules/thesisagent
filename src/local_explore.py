@@ -26,10 +26,10 @@ def _default_engine():
 
 
 def _default_lines():
-    from src.research_lines import ResearchLinesError, load_research_lines
+    from src.research_lines import ResearchLinesError, load_research_inventory
 
     try:
-        return load_research_lines(DEFAULT_LINES), None
+        return load_research_inventory(DEFAULT_LINES), None
     except (OSError, ResearchLinesError) as exc:
         return [], getattr(exc, "reason", type(exc).__name__)
 
@@ -43,10 +43,10 @@ def explore(query, *, engine=None, k: int = 5, research_lines=None, lines_path=N
     engine = engine if engine is not None else _default_engine()
     if research_lines is None:
         if lines_path is not None:
-            from src.research_lines import ResearchLinesError, load_research_lines
+            from src.research_lines import ResearchLinesError, load_research_inventory
 
             try:
-                research_lines, lines_error = load_research_lines(lines_path), None
+                research_lines, lines_error = load_research_inventory(lines_path), None
             except (OSError, ResearchLinesError) as exc:
                 research_lines, lines_error = [], getattr(exc, "reason", type(exc).__name__)
         else:

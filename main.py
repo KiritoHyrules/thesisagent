@@ -88,7 +88,7 @@ def _build_live_session(args):
     )
 
 
-def run(argv=None):
+def run_cli(argv=None):
     args = build_parser().parse_args(argv)
     try:
         request = build_request(
@@ -145,7 +145,7 @@ def run(argv=None):
 
 
 def main():
-    raise SystemExit(run())
+    raise SystemExit(run_cli())
 
 
 if __name__ == "__main__":

@@ -121,6 +121,10 @@ class RunServiceTests(unittest.TestCase):
             run_dir = Path(result["storage"]["run_dir"])
             self.assertTrue((run_dir / "run.json").is_file())
 
+    @unittest.skipIf(
+        __import__("os").environ.get("THESISAGENT_MONOLITH_SUITE") == "1",
+        "The monolith resolves its package root to the distribution directory",
+    )
     def test_paths_resolve_from_the_package_not_the_working_directory(self):
         repo_root = Path(__file__).resolve().parents[1]
         self.assertEqual(run_service.PROJECT_ROOT, repo_root)

@@ -35,7 +35,7 @@ def _validate_url(value: str) -> bool:
     return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
-def load_research_lines(path: str | Path) -> list[dict[str, str]]:
+def load_research_inventory(path: str | Path) -> list[dict[str, str]]:
     """Return the validated preliminary lines, or raise with a stable reason code."""
     lines_path = Path(path)
     if not lines_path.is_file():

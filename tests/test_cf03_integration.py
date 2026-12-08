@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from src.data_engine import DataEngine
 from src.m01 import _extract_embedded_tool_request, dispatch_authorized_tool
-from src.research_lines import COLUMNS, ResearchLinesError, load_research_lines
+from src.research_lines import COLUMNS, ResearchLinesError, load_research_inventory
 from src.validation import load_grounding_rules, validate_proposal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -150,7 +150,7 @@ class ToolTransportTests(unittest.TestCase):
 
 class ResearchLinesTests(unittest.TestCase):
     def test_frozen_inventory_is_valid_and_preliminary(self):
-        lines = load_research_lines(LINES)
+        lines = load_research_inventory(LINES)
         self.assertEqual(len(lines), 9)
         self.assertEqual(set(lines[0]), set(COLUMNS))
         self.assertEqual(len({line["line_id"] for line in lines}), 9)
@@ -193,7 +193,7 @@ class ResearchLinesTests(unittest.TestCase):
                             writer.writeheader()
                             writer.writerows(rows)
                     with self.assertRaises(ResearchLinesError) as raised:
-                        load_research_lines(path)
+                        load_research_inventory(path)
                     self.assertTrue(raised.exception.reason)
 
     def test_pipeline_separates_lines_from_citable_documents(self):
@@ -231,7 +231,7 @@ class ResearchLinesTests(unittest.TestCase):
         engine = DataEngine(str(CORPUS))
         evidence = {
             "documents": engine.retrieve("aprendizaje", k=5),
-            "research_lines": load_research_lines(LINES),
+            "research_lines": load_research_inventory(LINES),
             "statistics": {"corpus": engine.corpus_stats(), "topic": engine.topic_stats("aprendizaje")},
             "corpus_version": engine.corpus_version,
         }

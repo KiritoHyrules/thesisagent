@@ -16,3 +16,4 @@ private/
 *.secret
 # Resultados locales por ejecución (artefactos del producto, no versionados)
 results/runs/*/
+results/dist/

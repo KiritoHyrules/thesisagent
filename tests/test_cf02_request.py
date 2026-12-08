@@ -113,7 +113,7 @@ class RequestAdapterTests(unittest.TestCase):
         import main as cli
 
         with patch.object(cli, "_build_client", side_effect=AssertionError("no client allowed")):
-            self.assertEqual(cli.run(["--query", "Idea", "--months", "0"]), 2)
+            self.assertEqual(cli.run_cli(["--query", "Idea", "--months", "0"]), 2)
 
     def test_cli_forwards_structured_fields_to_the_pipeline(self):
         import main as cli
@@ -127,7 +127,7 @@ class RequestAdapterTests(unittest.TestCase):
         with patch.object(cli, "execute_local", side_effect=fake_execute), patch.object(
             cli, "_build_client", return_value=None
         ):
-            code = cli.run(
+            code = cli.run_cli(
                 [
                     "--query", "Idea",
                     "--career", "Ingeniería de Sistemas",

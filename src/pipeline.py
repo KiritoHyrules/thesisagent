@@ -25,9 +25,12 @@ M02_FUNCTIONAL_ROLES = (
 )
 M02_ALL_ROLES = ("user_proxy", *M02_FUNCTIONAL_ROLES)
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
 def _load_project_config():
     try:
-        return json.loads(Path("config/project.json").read_text(encoding="utf-8"))
+        return json.loads((_PROJECT_ROOT / "config" / "project.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, json.JSONDecodeError):
         return {}
 
@@ -56,7 +59,6 @@ def _write_trace_atomically(trace_path: str, events: list[dict]) -> None:
 
 
 _PROJECT = _load_project_config()
-_PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _resolve_config_path(value):
@@ -246,9 +248,9 @@ def _load_research_lines(path):
     if not path:
         return [], None
     try:
-        from src.research_lines import load_research_lines
+        from src.research_lines import load_research_inventory
 
-        return load_research_lines(_resolve_config_path(path)), None
+        return load_research_inventory(_resolve_config_path(path)), None
     except Exception as exc:  # noqa: BLE001
         reason = getattr(exc, "reason", type(exc).__name__)
         return [], str(reason)

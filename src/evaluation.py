@@ -594,10 +594,10 @@ def load_corpus_index(path: str | Path) -> tuple[dict[str, dict[str, str]], str]
 def load_research_lines(path: str | Path) -> list[dict[str, str]]:
     """Historical entry point; the validated loader is ``src.research_lines``."""
     from src.research_lines import ResearchLinesError
-    from src.research_lines import load_research_lines as _validated_loader
+    from src.research_lines import load_research_inventory
 
     try:
-        return _validated_loader(_resolve_repo_path(path))
+        return load_research_inventory(_resolve_repo_path(path))
     except (OSError, ResearchLinesError):
         return []
 
