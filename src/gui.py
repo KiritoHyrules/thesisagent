@@ -181,7 +181,7 @@ class App:
 
         ttk.Label(frame, text="¿Qué te gustaría investigar?").pack(anchor="w")
         query_frame = ttk.Frame(frame)
-        query_frame.pack(fill="both", expand=True, pady=(4, 8))
+        query_frame.pack(fill="x", pady=(4, 8))
         self.query = tk.Text(query_frame, height=7, wrap="word", undo=True)
         scroll = ttk.Scrollbar(query_frame, orient="vertical", command=self.query.yview)
         self.query.configure(yscrollcommand=scroll.set)
@@ -206,8 +206,8 @@ class App:
         ttk.Label(access, text="Acceso a datos").grid(row=0, column=0, sticky="w")
         self.data_access = ttk.Combobox(access, values=DATA_ACCESS_OPTIONS, width=26)
         self.data_access.grid(row=0, column=1, padx=(6, 10), sticky="w")
-        ttk.Label(access, text="Detalle opcional (fuente, restricciones)").grid(row=0, column=2, sticky="w")
-        self.detail = ttk.Entry(access, width=40)
+        ttk.Label(access, text="Detalle (fuente/restricciones)").grid(row=0, column=2, sticky="w")
+        self.detail = ttk.Entry(access, width=26)
         self.detail.grid(row=0, column=3, padx=(6, 0), sticky="we")
         access.columnconfigure(3, weight=1)
 
@@ -220,16 +220,16 @@ class App:
         ttk.Label(self.advanced, text="Habilidades (separadas por coma)").grid(row=0, column=0, sticky="w")
         self.skills = ttk.Entry(self.advanced, width=46)
         self.skills.grid(row=0, column=1, padx=(6, 10), sticky="w")
-        ttk.Label(self.advanced, text="Hardware declarado").grid(row=0, column=2, sticky="w")
-        self.hardware = ttk.Entry(self.advanced, width=30)
-        self.hardware.grid(row=0, column=3, padx=(6, 0), sticky="w")
+        ttk.Label(self.advanced, text="Hardware declarado").grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.hardware = ttk.Entry(self.advanced, width=40)
+        self.hardware.grid(row=1, column=1, padx=(6, 10), sticky="w", pady=(4, 0))
         self.check_public = tk.BooleanVar(value=False)
         self.check_no_gpu = tk.BooleanVar(value=False)
         ttk.Checkbutton(self.advanced, text="Solo datos públicos", variable=self.check_public).grid(
-            row=1, column=0, columnspan=2, sticky="w", pady=(4, 0)
+            row=2, column=0, sticky="w", pady=(4, 0)
         )
         ttk.Checkbutton(self.advanced, text="Sin GPU dedicada", variable=self.check_no_gpu).grid(
-            row=1, column=2, columnspan=2, sticky="w", pady=(4, 0)
+            row=2, column=1, sticky="w", pady=(4, 0)
         )
 
         actions = ttk.Frame(frame)

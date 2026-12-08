@@ -503,17 +503,15 @@ assert pack["corpus_version"] == EXPECTED_CORPUS_SHA256
 retrieved = pack["documents"]
 with_abstract = sum(1 for doc in retrieved if doc.get("abstract"))
 without_abstract = len(retrieved) - with_abstract
-fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
-axes[0].bar(["Con resumen", "Sin resumen"], [with_abstract, without_abstract], color=["#55a868", "#c44e52"])
-axes[0].set_title("VIS10 · Evidencia recuperada con/sin resumen")
-axes[0].set_ylabel("Documentos")
-line_names = [line["name"] for line in research_lines][:9]
-line_values = [1] * len(line_names)
-axes[1].barh(line_names[::-1], line_values, color="#4c72b0")
-axes[1].set_title("Líneas preliminares (contexto, no citas)")
-axes[1].set_xlabel("Registro")
+fig, ax = plt.subplots(figsize=(6.4, 3.6))
+ax.barh(["Con resumen", "Sin resumen"], [with_abstract, without_abstract], color=["#55a868", "#c44e52"])
+ax.set_title("VIS10 · Evidencia recuperada con/sin resumen")
+ax.set_xlabel("Documentos")
+for index, value in enumerate([with_abstract, without_abstract]):
+    ax.text(value + 0.05, index, str(value), va="center", fontsize=9)
 plt.tight_layout()
 plt.show()
+display(pandas.DataFrame(research_lines)[["line_id", "name", "scope", "status"]])
 display(Markdown(
     "**Interpretación.** El paquete contiene documentos reales, estadísticas y líneas preliminares separadas. "
     "Un `line_id` no es un `document_id` y no se puede citar como artículo. La presencia de un documento en el top-5 no demuestra que sostenga una afirmación."

@@ -6,15 +6,15 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: remediación senior PR #32 completada; G2/G3 siguen bloqueados por Alex
-- Última microtarea verificada: GUI, reintentos, ledger, response_format, N17/N18
+- Tarjeta activa / microtarea: aceptación y cierre; G2/G3 esperan acción de Alex
+- Última microtarea verificada: verificaciones offline de aceptación (GUI, notebook, dependencias, manifiestos, OP)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: U02/U05/O10, R12/O04–O06, O03, R15–R18/N17–N18
-- Último comando y resultado real: modular 250 OK; monolito 200 OK; paquete 109 OK; notebook 0 errores/16 figuras
-- Evidencia sanitizada (ruta y versión): `docs/cierre-final/08_REGISTRO_CIERRE.md`; `results/integration/`
-- Siguiente acción exacta: commit, regenerar distribución y actualizar PR #32 sin fusionar
-- Bloqueo / acción humana / trabajo independiente habilitado: G2 (autorización/clave), G3 Colab, revisión visual
-- G0/G1/G2/G3/G4: G0 PASS; G1 offline PASS; G2 BLOCKED; G3 local PASS / Colab PENDING; G4 candidato
+- Contrato / IDs aplicables: G2/O11, G3/N12/O13, G4/O14
+- Último comando y resultado real: modular 250 OK; monolito 200 OK; paquete 109 OK; GUI smoke 5 docs/0 llamadas; notebook 16 figuras/18 VIS
+- Evidencia sanitizada (ruta y versión): `results/qa/gui_smoke.json`, `notebook_visual_audit.json`, `vulnerability_review.md`
+- Siguiente acción exacta: commit de evidencias y entrega de instrucciones G2/G3; no fusionar
+- Bloqueo / acción humana / trabajo independiente habilitado: G2 (autorización/clave), G3 Colab remoto
+- G0/G1/G2/G3/G4: G0 PASS; G1 PASS offline; G2 BLOCKED; G3 local PASS / Colab PENDING; G4 candidato
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
 
@@ -224,7 +224,36 @@ Siguiente acción / responsable:
 - **Gemini:** se unificó `response_format` sin `strict` en TaskSpec y auditoría (la documentación primaria consultada no confirma `strict` en el endpoint compatible); la validación local estricta sigue siendo la autoridad. Pruebas ajustadas.
 - **Integración analítica:** NB18/VIS17 ahora construye un TaskSpec de inspección explícito, el EvidencePack real y una tabla de 4 pruebas `offline_test` (R15 transporte/grounding, R16 herramientas, R18 control) con contrato de campos; NB26 muestra el manifiesto de integración y separa `offline_test`/`historical`/`live_authorized`. Se declara que no es diálogo vivo ni prueba causal de calidad. `scripts/build_integration_evidence.py` genera la evidencia ejecutando los tests; el bundle la incluye.
 - **Regresión:** modular `Ran 250 tests` OK; monolito `200 ran, 0 failures, 0 errors, 1 skipped`; paquete limpio `Ran 109 tests` OK, `uv pip check` compatible; notebook local 0 errores y 16 figuras.
-- **Hashes vigentes (post-remediación, release `52f1760`):** monolito `11f6ee11f6a4ecc9bf02dd624f18b26cda9fc3fff77f4f5b2ddf26edf3ead080` (9 584 líneas); app ZIP `4f09d1ac8301dac24b3c752def8342278d5a55e5c2116034cd35c3e67f70cd17` (235 014 bytes); soporte académico `ad0546ca1851ecba90bbfec4606addd372a5ca27fe9060fbe91edc7b3be27566`; notebook `84c64ed6281a78fca7177d2332734abaed37bf1f82cd685b63c0ed7f1b2d8ee7`; bundle `94433926a8adc9e7bade80a958199a007827ed259157926b436a71f8109d4324` (647 031 bytes); `MANIFEST.json` con 53 archivos. Los hashes de los bloques CF-04/05/06 son históricos y quedan sustituidos por estos.
+- **Hashes vigentes (post-remediación, release `52f1760`):** monolito `3fc24610c611db25a98450960539989e405d131cf9692e3699d998738ba8666d` (9 584 líneas); app ZIP `f09d5e30e43a8bbe9730b909a75791c64c24d5e030d0773a743344a7b9c281a5` (237 385 bytes); soporte académico `af0b8c61a78f3d44d4377659c6a75fd7e511dd2372c98da0b7631db0f4e23a34`; notebook `de090bc2bea2955f0eccc300daefaefe9898e3cedba7458f1ae0171fec9ecf43`; bundle `13dfd6dae2d0119fc313ef1b0222ab918b1b19fc4ea13eb92dbdbd48d7fb6cb4` (607 228 bytes); `MANIFEST.json` con 55 archivos. Los hashes de los bloques CF-04/05/06 son históricos y quedan sustituidos por estos.
+
+## Verificaciones offline de aceptación (8-dic-2026)
+
+- **GUI funcional:** `scripts/gui_smoke.py` ejecutó el flujo local real (formulario → worker → render → exportación) sin proveedor: `status=PARTIAL`, `local_retrieval`, 5 documentos, 0 llamadas, 0 sesiones, 5 filas de evidencia, informe etiquetado (3 536 bytes), `storage.ok=true`. Evidencia: `results/qa/gui_smoke.json`.
+- **GUI visual:** se abrió la ventana real con Tk y se capturó a 1040×760. Se corrigió el layout detectado (el campo de consulta empujaba los botones fuera de vista y las filas de acceso/avanzadas se cortaban). Capturas locales `results/qa/gui_window*.png` inspeccionadas; no se versionan por incluir el escritorio. Texto legible, botones visibles, pestañas y scroll del campo presentes.
+- **Notebook visual:** `scripts/audit_notebook_visuals.py` verificó **16 figuras** para **18 familias VIS** sin añadir figuras; solo `VIS02–VIS04` comparten una figura de 4 paneles. `missing_vis=[]`; auditoría en `results/qa/notebook_visual_audit.json` y hoja de contacto local. Se corrigió VIS10 (panel de líneas ilegible) a barra única + tabla de líneas; se preservaron las demás figuras.
+- **Dependencias:** `pip-audit 2.10.1` sobre app/lock/analítico. Analítico: 0 hallazgos. App/lock: `pillow 10.4.0` (69 avisos, dependencia de CAMEL con `pillow<11`; el producto no carga imágenes/PDF) y `diskcache 5.6.3` (pickle de caché local, sin entrada remota ni caché de LLM). No se actualizaron dependencias; riesgo residual con límite en `results/qa/vulnerability_review.md`.
+- **Manifiestos y ZIP:** paquete de 55 archivos, manifest sin auto-hash, hashes verificados tras extraer, sin entradas absolutas/`..`/`.venv`/`.git`/holdout/ledger/caches; escaneo de patrones sin coincidencias. Bundle Colab allowlisted con 34 archivos.
+- **OP01–OP22:** matriz reconciliada en `evidencias/RIESGOS_OP.md`; OP15/OP17 siguen abiertos por Colab/demo viva; OP07/OP14 con controles locales; riesgo de dependencias registrado; no se declara riesgo cero.
+
+## Instrucciones de aceptación G3 — Google Colab (Alex)
+
+- **Notebook:** `C:\Users\alexa\Desktop\Ciclo 26-1\Analitica de Datos\PC4\thesisagent\notebooks\ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `de090bc2…`).
+- **Bundle:** `C:\Users\alexa\Desktop\Ciclo 26-1\Analitica de Datos\PC4\delivery\v16\academic-support\ThesisAgent_Colab.zip` (SHA-256 `13dfd6da…`).
+- **Guía:** `C:\Users\alexa\Desktop\Ciclo 26-1\Analitica de Datos\PC4\delivery\v16\academic-support\GUIA_COLAB.md`.
+- **Procedimiento:** abrir Colab → subir el `.ipynb` → Entorno de ejecución: CPU → ejecutar NB02; si no encuentra el repositorio, subir una vez el ZIP → Ejecutar todo. Sin API key, sin Gemini y sin holdout.
+- **Consulta editable:** celda 17 (índice 16, primer comentario `# NB15 / VIS09`), línea `QUERY = ...`. Alternativa pública: `predicción de deserción estudiantil universitaria con datos públicos abiertos` (Top-1 esperado `D622b1aae890b9e98`, score ≈0,2429; 14 coincidencias de 119).
+- **Resultados esperados:** 119 documentos, 73 sin resumen; 5 documentos en la consulta; VIS17 con 4/4 pruebas `offline_test`; 16 figuras; 0 errores; G2 pendiente declarado.
+- **Evidencia a devolver:** fecha/URL de Colab, salida de NB03 (versiones), tabla de NB15 con la consulta alternativa, salida de VIS17/NB26 y confirmación de "Ejecutar todo" sin errores; descargar el `.ipynb` ejecutado o capturas. Si falla, devolver el error real y mantener G3 pendiente.
+
+## Instrucciones de aceptación G2 — demo viva (Alex)
+
+- **Launcher:** `C:\Users\alexa\Desktop\Ciclo 26-1\Analitica de Datos\PC4\delivery\v16\ThesisAgentAI\Iniciar_ThesisAgent.bat`.
+- **Instalación única en el paquete (si `.venv` no existe):** desde esa carpeta, `uv venv --python 3.12.16 .venv`, `uv pip install --python .\.venv\Scripts\python.exe -r requirements.txt`, `uv pip install --python .\.venv\Scripts\python.exe -r requirements-lock.txt`, `uv pip check --python .\.venv\Scripts\python.exe`. Luego doble clic al launcher o `& ".\.venv\Scripts\python.exe" main.py --gui`.
+- **Consulta DEV01 (pública):** «Soy estudiante de Ingeniería de Sistemas con experiencia en Python y pandas. Quiero desarrollar una tesis en analítica de datos e IA aplicada a la predicción de deserción estudiantil universitaria usando datos públicos abiertos, con un plazo de 4 meses y presupuesto S/0.»
+- **Campos:** carrera `Ingeniería de Sistemas`; habilidades `Python, pandas`; plazo `4`; presupuesto `0`; acceso `Solo fuentes públicas`; detalle `Datos públicos abiertos; dataset aún no identificado`; hardware vacío (no inventar GPU).
+- **Configuración personal:** confirmar Free Tier sin facturación y consentimiento; introducir la clave en el campo enmascarado; copiar de AI Studio los RPM/TPM vigentes, el margen diario R y autorizar 18 intentos. No se asumen cuotas históricas.
+- **Resultados:** `...\ThesisAgentAI\results\runs\<run_id>\run.json`, `report.md` y traza; exportación Markdown desde la GUI. No hay ping, list-models ni countTokens.
+- **G2 válido:** TaskSpec válido sin preguntas bloqueantes, ≥1 sesión real y propuesta sustantiva con los 7 campos y validación registrada (SUCCESS/PASS o PARTIAL defendible con propuesta y validación). **Incompleto:** NEEDS_CLARIFICATION, 0 sesiones, `task_spec_missing`, sin `selected` o sin validación. No forzar SUCCESS.
 
 ## Decisiones y desviaciones
 
@@ -250,11 +279,11 @@ Registrar resultados por ID de 05, con PASS / FAIL / BLOCKED / PENDING / N/A jus
 | R01–R08 | PASS offline | `test_cf02_*`, `test_pipeline`, `test_validation`, `test_m01_framework` | 3.12.16 | CF-02.1–.3 | G2 no ejecutado; R08 monolítico 192 OK |
 | R09–R14 | PASS offline | `test_cf03_run_service`, `test_cf03_transport`, `test_cf03_export`, `verify_monolith` | 3.12.16 | CF-03.1/.5/.7 | Ruta viva no probada |
 | R15–R18 | PASS offline | `test_cf03_grounding`, `test_cf03_integration`, notebook NB18/NB22 | 3.12.16 | CF-03.2/.3, CF-05 | Transferencia a proveedor real no probada |
-| U01–U13 | PASS offline/headless | `test_cf04_gui`, launcher, `test_cf03_local` | 3.12.16 | CF-04.1–.4 | Revisión visual manual pendiente |
-| N01–N11, N13–N16 | PASS local | `test_cf05_notebook`; ejecución local y ZIP limpio (0 errores) | 3.12.16 | CF-05.1–.8 | Revisión visual manual pendiente |
+| U01–U13 | PASS local | `test_cf04_gui`, `gui_smoke.py`, capturas visuales 1040×760; layout corregido | 3.12.16 | CF-04.1–.4 | G2 vivo pendiente |
+| N01–N11, N13–N16 | PASS local | `test_cf05_notebook`; ejecución local y ZIP limpio; 16 figuras/18 VIS auditadas | 3.12.16 | CF-05.1–.8 | Layout HTML completo no renderizado |
 | N17–N18 | PASS local | NB18/VIS17 con 4 pruebas `offline_test` (R15/R16/R18) y contrato de campos; NB26 manifiesto/modos; G2 pending | 3.12.16 | CF-05.4/.7, remediación | No es diálogo vivo |
 | N12 | PENDING | Colab remoto no ejecutado | — | — | Alex ejecuta con GUIA_COLAB |
-| D01–D05 | PASS | `test_cf06_distribution`; instalación limpia 108 OK; manifest verificado | 3.12.16 | CF-06.1–.2 | Sin auditoría CVE |
+| D01–D05 | PASS | `test_cf06_distribution`; instalación limpia 109 OK; manifest 55 archivos; pip-audit con residual documentado | 3.12.16 | CF-06.1–.2 | Pillow/diskcache residual; sin actualizar |
 | D06 | PASS candidato | Ciclo de cierre sin declarar aceptación | — | CF-08.1 | G2/G3 pendientes |
 | O01–O10, O12–O14 | PASS offline | `test_cf03_operation`, `test_cf03_transport`, `test_cf03_local`, notebook NB21/NB23 | 3.12.16 | CF-03.4–.6, CF-05 | Preflight real y cuota los verifica Alex |
 | O11 | BLOCKED | Sin autorización de corrida viva; 0 llamadas | — | CF-07.1 | Alex autoriza/clave |
@@ -276,20 +305,19 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 | Gate | Estado | Evidencia | Acción humana pendiente |
 |---|---|---|---|
 | G0 identidad | PASS con limitaciones | Inventario 08; `foco.py check` OK; corpus y `build_report` coinciden con HEAD; 132/132 tests | Ninguna |
-| G1 offline | PASS con limitación | Modular 225/225; monolito 192/192; GUI headless render y export; 0 HTTP en modo local | Revisión visual manual (Alex) |
-| G1 offline | PENDIENTE | — | — |
-| G2 demo real GUI | PENDIENTE | — | Alex autoriza e introduce clave en GUI |
-| G3 notebook local | PASS | Notebook ejecutado localmente (0 errores) y desde ZIP limpio; 18 VIS | Revisión visual manual (Alex) |
-| G3 Colab remoto | PENDIENTE | — | Alex ejecuta si agente no puede acceder |
+| G1 offline | PASS con limitación | Modular 250/250; monolito 200/200; paquete 109/109; GUI funcional+visual local; 0 HTTP en modo local | G2 vivo (Alex) |
+| G2 demo real GUI | BLOCKED | Sin autorización/clave; 0 llamadas | Alex autoriza e introduce clave en GUI |
+| G3 notebook local | PASS | Notebook ejecutado localmente (0 errores) y desde ZIP limpio; 16 figuras/18 VIS auditadas | Layout HTML completo no renderizado |
+| G3 Colab remoto | PENDING | Notebook y bundle listos | Alex ejecuta con GUIA_COLAB y devuelve evidencia |
 | G4 paquete | CANDIDATO | Paquete y ZIP con manifest, escaneo y riesgos | Alex valida recepción y gates pendientes |
 
 ## Rutas finales
 
 - Launcher real: `PC4\delivery\v16\ThesisAgentAI\Iniciar_ThesisAgent.bat`
 - main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (9 584 líneas; SHA-256 `11f6ee11…`, release `52f1760`)
-- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `4f09d1ac…`, 235 014 bytes)
+- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `4f09d1ac…`, 237 385 bytes)
 - Notebook .ipynb: `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `84c64ed6…`) y copia en `PC4\delivery\v16\academic-support\`
-- Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `94433926…`, 647 031 bytes)
+- Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `94433926…`, 607 228 bytes)
 - Guía Colab: `PC4\delivery\v16\academic-support\GUIA_COLAB.md`
 - Informe de pruebas de release: `evidencias/integration_manifest.json`, `evidencias/build_report.json`, `evidencias/RIESGOS_OP.md`
 - README: `PC4\delivery\v16\ThesisAgentAI\README.md`

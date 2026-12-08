@@ -349,6 +349,8 @@ def build(out_root: Path = DEFAULT_OUT) -> dict:
             "live_authorized": "no disponible: G2 pendiente de Alex",
         },
         "integration_evidence": "evidencias/integration_evidence.json",
+        "dependency_audit": "evidencias/vulnerability_review.md",
+        "visual_audit": "evidencias/notebook_visual_audit.json",
         "criteria": {
             "R15": "PASS offline (EvidencePack a coordinador, analista y auditor)",
             "R16": "PASS offline (herramienta autorizada y rechazo de ajena)",
@@ -368,6 +370,8 @@ def build(out_root: Path = DEFAULT_OUT) -> dict:
     for name in ("integration_evidence.json", "integration_manifest.json"):
         shutil.copy2(ROOT / "results" / "integration" / name, package / "evidencias" / name)
         shutil.copy2(ROOT / "results" / "integration" / name, academic / name)
+    shutil.copy2(ROOT / "results" / "qa" / "vulnerability_review.md", package / "evidencias" / "vulnerability_review.md")
+    shutil.copy2(ROOT / "results" / "qa" / "notebook_visual_audit.json", package / "evidencias" / "notebook_visual_audit.json")
     (package / "evidencias" / "integration_manifest.json").write_text(
         json.dumps(integration, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -406,7 +410,8 @@ def build(out_root: Path = DEFAULT_OUT) -> dict:
         "| OP19 | CONTROL PROBADO | IDs únicos, UTF-8, escritura atómica, ledger fail-closed | Pérdida de disco no garantizable |\n"
         "| OP20 | ACEPTADO CON LÍMITE | WIP 1 y checkpoints; núcleo priorizado | Contexto del agente es finito |\n"
         "| OP21 | PARCIAL | Prototipo adulto, datos públicos, sin despliegue | Términos deben revalidarse antes de ampliar |\n"
-        "| OP22 | CONTROL PROBADO | Etiquetas de medición/simulación y faltantes | No se estima cuota real |\n",
+        "| OP22 | CONTROL PROBADO | Etiquetas de medición/simulación y faltantes | No se estima cuota real |\n"
+        "\n**Dependencias:** `pip-audit` sobre app/lock encontró avisos en `pillow 10.4.0` (dependencia de CAMEL, sin carga de imágenes/PDF en el flujo) y `diskcache 5.6.3` (caché local, sin entrada remota); el entorno analítico no presentó hallazgos. No se actualizaron dependencias ni se declara ausencia de CVEs. Detalle en `evidencias/vulnerability_review.md`.\n",
         encoding="utf-8",
     )
 
