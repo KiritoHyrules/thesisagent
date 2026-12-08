@@ -408,6 +408,35 @@ class WidgetTests(unittest.TestCase):
         self.assertEqual(started, [])
         self.assertTrue(app.local_button.instate(["disabled"]))
 
+    def test_chart_and_coverage_use_current_run_data(self):
+        app = self.make_app()
+        app._render(_success_with_selected())
+        self.assertEqual(len(app.chart._documents), 1)
+        self.assertAlmostEqual(app.chart._documents[0]["score"], 0.9)
+        self.assertEqual((app.coverage._matched, app.coverage._total), (1, 1))
+
+    def test_failure_resets_metrics_and_disables_actions(self):
+        app = self.make_app()
+        app._render(_success_with_selected())
+        app._render_failure("AdmissionError", "local_budget_exhausted")
+        self.assertEqual(app.metric_values["attempts"].cget("text"), "—")
+        self.assertTrue(app.retry_button.instate(["disabled"]))
+        self.assertTrue(app.export_button.instate(["disabled"]))
+        self.assertIn("límite local", app.result_detail.cget("text"))
+
+    def test_new_investigation_clears_workspace(self):
+        app = self.make_app()
+        app._render(_success_with_selected())
+        app._new_investigation()
+        self.assertIsNone(app._result)
+        self.assertEqual(app.result_banner.cget("text"), "Tu espacio de trabajo")
+        self.assertTrue(app.export_button.instate(["disabled"]))
+
+    def test_design_system_defines_primary_style(self):
+        app = self.make_app()
+        self.assertTrue(app.style.lookup("Primary.TButton", "background"))
+        self.assertTrue(app.style.lookup("TNotebook.Tab", "padding"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,9 @@ runs the same service/pipeline and renders the returned RunResult. Opening the
 window performs no network request and does not require a key. The API key can
 be kept in memory or, if the student opts in, protected by the Windows DPAPI
 store; it is never written in plaintext.
+
+The visual layer lives in :mod:`src.ui_theme` (identity, surfaces, rich text)
+and :mod:`src.ui_charts` (Canvas charts computed from the real RunResult).
 """
 
 from __future__ import annotations
@@ -22,6 +25,44 @@ from src.local_explore import LOCAL_LABEL, export_markdown
 from src.operation import AdmissionError, Ledger, LedgerError, OperationError, SessionConfig
 from src.request_adapter import RequestValidationError, build_request
 from src.run_service import PersistenceError, execute_local, execute_request
+from src.ui_charts import CoverageBar, ScoreBarChart
+from src.ui_theme import (
+    FONT_BODY,
+    FONT_BOLD,
+    FONT_BRAND,
+    FONT_H1,
+    FONT_H2,
+    FONT_SMALL,
+    FONT_SMALL_BOLD,
+    FONT_TITLE,
+    UI_ACCENT,
+    UI_BG,
+    UI_BORDER,
+    UI_DANGER,
+    UI_DANGER_SOFT,
+    UI_INFO,
+    UI_INFO_SOFT,
+    UI_NEUTRAL_SOFT,
+    UI_SUCCESS,
+    UI_SUCCESS_SOFT,
+    UI_SURFACE,
+    UI_SURFACE_ALT,
+    UI_TEXT,
+    UI_TEXT_FAINT,
+    UI_TEXT_MUTED,
+    UI_WARNING,
+    UI_WARNING_SOFT,
+    badge,
+    configure_styles,
+    divider,
+    label,
+    metric_card,
+    rich_text,
+    scrollable,
+    section_header,
+    status_kind,
+    surface,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RESULTS_ROOT = PROJECT_ROOT / "results" / "runs"
@@ -53,13 +94,23 @@ STAGE_LABELS = {
     "grounding_preventive": "Revisando restricciones",
     "evidence_retrieval": "Buscando antecedentes",
     "camel_dialogue": "Elaborando la propuesta",
+    "tool_dispatch": "Usando herramientas autorizadas",
     "validation_initial": "Validando la propuesta",
+    "validation_final": "Revisando la validación",
     "grounding_corrective": "Ajustando la propuesta",
     "report_generation": "Redactando el informe",
     "final_control": "Verificando el informe",
     "pipeline": "Finalizando",
     "provider_request": "Consultando al proveedor",
 }
+STAGE_CHIPS = (
+    ("task_specification", "Idea"),
+    ("evidence_retrieval", "Evidencia"),
+    ("camel_dialogue", "Propuesta"),
+    ("validation_initial", "Validación"),
+    ("report_generation", "Informe"),
+    ("final_control", "Control"),
+)
 DATA_ACCESS_OPTIONS = (
     "Por determinar",
     "Solo fuentes públicas",
@@ -158,6 +209,16 @@ def build_session(values: dict, *, now=None) -> SessionConfig:
     )
 
 
+def _stringify(value) -> str:
+    if value is None or value == "" or value == [] or value == {}:
+        return "—"
+    if isinstance(value, (list, tuple)):
+        return ", ".join(str(item) for item in value)
+    if isinstance(value, dict):
+        return ", ".join(f"{key}: {val}" for key, val in value.items())
+    return str(value)
+
+
 class App:
     """Single-window application; requires an existing Tk root."""
 
@@ -169,6 +230,7 @@ class App:
         self.tk = tk
         self.ttk = ttk
         self.root = root
+        self.style = configure_styles(root)
         self.results_root = Path(results_root) if results_root is not None else RESULTS_ROOT
         self.ledger = ledger or Ledger()
         self.session_path = Path(session_path) if session_path is not None else None
@@ -181,16 +243,18 @@ class App:
         self._last_request: dict | None = None
         self._running = False
         self._activity_events: list[dict] = []
+        self.metric_values: dict[str, object] = {}
+        self.stage_chips: dict[str, tuple] = {}
 
-        root.title("ThesisAgent AI")
-        root.geometry("1040x760")
-        root.minsize(900, 640)
+        root.title("ThesisAgent AI · Propuestas de tesis con evidencia")
+        root.geometry("1240x750+20+40")
+        root.minsize(1000, 680)
+        root.configure(bg=UI_BG)
         root.protocol("WM_DELETE_WINDOW", self._on_close)
-        style = ttk.Style(root)
-        style.configure("Primary.TButton", font=("Segoe UI", 10, "bold"))
         self._build()
         self._load_saved_session()
 
+    # ---------------------------------------------------------------- session state
     def _load_saved_session(self) -> None:
         config, key, error = session_store.load(self.session_path)
         self._store_error = error
@@ -202,191 +266,396 @@ class App:
         if key:
             self._api_key = key
         if self.session and self._api_key:
-            self.status.configure(text="Sesión viva lista · clave protegida por el sistema")
+            self._set_status("Sesión viva lista · clave protegida por el sistema", "success")
         elif self.session:
-            self.status.configure(text="Configuración recordada · falta la clave")
+            self._set_status("Configuración recordada · falta la clave", "warning")
         elif error == "store_corrupt":
-            self.status.configure(text="Configuración guardada ilegible · modo local")
+            self._set_status("Configuración guardada ilegible · modo local", "danger")
+        else:
+            self._set_status("Sesión: modo local", "neutral")
+
+    def _set_status(self, text: str, kind: str = "neutral") -> None:
+        self.status.configure(text=text)
+        _, soft = {
+            "success": (UI_SUCCESS, UI_SUCCESS_SOFT),
+            "warning": (UI_WARNING, UI_WARNING_SOFT),
+            "danger": (UI_DANGER, UI_DANGER_SOFT),
+            "info": (UI_INFO, UI_INFO_SOFT),
+            "neutral": (UI_TEXT_MUTED, UI_NEUTRAL_SOFT),
+        }.get(kind, (UI_TEXT_MUTED, UI_NEUTRAL_SOFT))
+        self.status.configure(bg=soft)
 
     # ---------------------------------------------------------------- layout
     def _build(self) -> None:
-        tk, ttk = self.tk, self.ttk
-        outer = ttk.Frame(self.root, padding=12)
+        tk = self.tk
+        outer = tk.Frame(self.root, bg=UI_BG, bd=0)
         outer.pack(fill="both", expand=True)
+        self._build_header(outer)
 
-        header = ttk.Frame(outer)
-        header.pack(fill="x")
-        ttk.Label(header, text="ThesisAgent AI", font=("Segoe UI", 16, "bold")).pack(side="left")
-        ttk.Label(
-            header, text="Asistente de formulación de propuestas de tesis"
-        ).pack(side="left", padx=12)
-        ttk.Button(header, text="Configuración", command=self._open_config).pack(side="right")
+        body = tk.Frame(outer, bg=UI_BG, bd=0)
+        body.pack(fill="both", expand=True, padx=20, pady=(4, 18))
+        body.columnconfigure(0, weight=0, minsize=340)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
 
-        self.notebook = ttk.Notebook(outer)
-        self.notebook.pack(fill="both", expand=True, pady=(10, 0))
-        self.form_tab = ttk.Frame(self.notebook, padding=10)
-        self.result_tab = ttk.Frame(self.notebook, padding=10)
-        self.notebook.add(self.form_tab, text="Investigación")
-        self.notebook.add(self.result_tab, text="Resultado")
-        self._build_form()
-        self._build_result()
+        self._build_sidebar(body)
+        self._build_workspace(body)
 
-    def _build_form(self) -> None:
+    def _build_header(self, parent) -> None:
         tk, ttk = self.tk, self.ttk
-        frame = self.form_tab
+        header = tk.Frame(parent, bg=UI_SURFACE, bd=0, highlightbackground=UI_BORDER,
+                          highlightthickness=0, height=72)
+        header.pack(fill="x")
+        header.pack_propagate(False)
+        inner = tk.Frame(header, bg=UI_SURFACE, bd=0)
+        inner.pack(fill="both", expand=True, padx=20)
 
-        ttk.Label(frame, text="¿Qué te gustaría investigar?").pack(anchor="w")
-        query_frame = ttk.Frame(frame)
-        query_frame.pack(fill="x", pady=(4, 8))
-        self.query = tk.Text(query_frame, height=7, wrap="word", undo=True)
-        scroll = ttk.Scrollbar(query_frame, orient="vertical", command=self.query.yview)
-        self.query.configure(yscrollcommand=scroll.set)
-        self.query.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
+        mark = tk.Canvas(inner, width=40, height=40, bg=UI_ACCENT, highlightthickness=0, bd=0)
+        mark.create_text(20, 20, text="TA", fill="#FFFFFF", font=(FONT_BRAND[0], 14, "bold"))
+        mark.pack(side="left", pady=16)
+        brand = tk.Frame(inner, bg=UI_SURFACE)
+        brand.pack(side="left", padx=12)
+        label(brand, "ThesisAgent AI", font=FONT_BRAND, bg=UI_SURFACE).pack(anchor="w")
+        label(brand, "Propuestas de tesis con evidencia documental", font=FONT_SMALL,
+              fg=UI_TEXT_MUTED, bg=UI_SURFACE).pack(anchor="w")
 
-        ttk.Label(frame, text="Contexto opcional (no es un examen)").pack(anchor="w", pady=(4, 2))
-        context = ttk.Frame(frame)
-        context.pack(fill="x")
-        ttk.Label(context, text="Carrera/área").grid(row=0, column=0, sticky="w")
-        self.career = ttk.Combobox(context, values=CAREER_SUGGESTIONS, width=28)
-        self.career.grid(row=0, column=1, padx=(6, 18), sticky="w")
-        ttk.Label(context, text="Plazo (meses)").grid(row=0, column=2, sticky="w")
-        self.months = ttk.Entry(context, width=8)
-        self.months.grid(row=0, column=3, padx=(6, 18), sticky="w")
-        ttk.Label(context, text="Presupuesto S/").grid(row=0, column=4, sticky="w")
-        self.budget = ttk.Entry(context, width=10)
-        self.budget.grid(row=0, column=5, padx=(6, 0), sticky="w")
+        right = tk.Frame(inner, bg=UI_SURFACE)
+        right.pack(side="right")
+        self.status = tk.Label(right, text="Sesión: modo local", font=FONT_SMALL_BOLD,
+                               fg=UI_TEXT_MUTED, bg=UI_NEUTRAL_SOFT, padx=12, pady=6)
+        self.status.pack(side="left", padx=(0, 10))
+        ttk.Button(right, text="Configuración", command=self._open_config,
+                   style="TButton").pack(side="left")
 
-        access = ttk.Frame(frame)
-        access.pack(fill="x", pady=(6, 2))
-        ttk.Label(access, text="Acceso a datos").grid(row=0, column=0, sticky="w")
-        self.data_access = ttk.Combobox(access, values=DATA_ACCESS_OPTIONS, width=26)
-        self.data_access.grid(row=0, column=1, padx=(6, 10), sticky="w")
-        ttk.Label(access, text="Detalle (fuente/restricciones)").grid(row=0, column=2, sticky="w")
-        self.detail = ttk.Entry(access, width=26)
-        self.detail.grid(row=0, column=3, padx=(6, 0), sticky="we")
-        access.columnconfigure(3, weight=1)
+    def _build_sidebar(self, parent) -> None:
+        tk, ttk = self.tk, self.ttk
+        rail_holder = tk.Frame(parent, bg=UI_BG, bd=0)
+        rail_holder.grid(row=0, column=0, sticky="nsew", padx=(0, 16))
+        _canvas, rail = scrollable(rail_holder, bg=UI_BG)
 
+        form_card = surface(rail, padding=18)
+        form_card.pack(fill="x")
+        inner = form_card.inner
+        section_header(
+            inner, "1 · Describe tu idea",
+            "Escribe en lenguaje natural qué te gustaría investigar.",
+        ).pack(fill="x")
+        self.query = tk.Text(
+            inner, height=6, width=1, wrap="word", undo=True, bd=0, relief="flat",
+            bg=UI_SURFACE, fg=UI_TEXT, font=FONT_BODY, padx=10, pady=8,
+            highlightthickness=1, highlightbackground=UI_BORDER,
+            highlightcolor=UI_ACCENT, insertbackground=UI_ACCENT,
+        )
+        self.query.pack(fill="x", pady=(10, 4))
+        label(inner, "Solo la consulta es obligatoria. El resto es opcional.",
+              font=FONT_SMALL, fg=UI_TEXT_FAINT).pack(anchor="w")
+
+        self._build_context(inner)
+
+        self.live_button = ttk.Button(
+            inner, text="Analizar mi idea", command=self._start_live, style="Primary.TButton"
+        )
+        self.live_button.pack(fill="x", pady=(16, 6))
+        self.local_button = ttk.Button(
+            inner, text="Explorar antecedentes documentales", command=self._start_local,
+            style="Secondary.TButton",
+        )
+        self.local_button.pack(fill="x")
+        label(inner, "La exploración no usa IA generativa ni consume cuota.",
+              font=FONT_SMALL, fg=UI_TEXT_FAINT).pack(anchor="w", pady=(8, 0))
+
+        corpus = surface(rail, padding=16)
+        corpus.pack(fill="x", pady=(14, 0))
+        c = corpus.inner
+        label(c, "Colección documental", font=FONT_TITLE).pack(anchor="w")
+        label(c, "119 documentos · snapshot 2026-11-30", font=FONT_SMALL_BOLD,
+              fg=UI_ACCENT).pack(anchor="w", pady=(4, 2))
+        label(c, "OpenAlex y ALICIA/UNI · búsqueda léxica TF-IDF, sin internet en vivo.",
+              font=FONT_SMALL, fg=UI_TEXT_MUTED, wraplength=300, justify="left").pack(anchor="w")
+        ttk.Button(c, text="Ver alcance de la colección", command=self._show_corpus_info,
+                   style="Ghost.TButton").pack(anchor="w", pady=(8, 0))
+
+    def _build_context(self, parent) -> None:
+        tk, ttk = self.tk, self.ttk
         self.advanced_visible = tk.BooleanVar(value=False)
         ttk.Checkbutton(
-            frame, text="▸ Habilidades y recursos (opcional)",
-            variable=self.advanced_visible, command=self._toggle_advanced,
-        ).pack(anchor="w", pady=(6, 0))
-        self.advanced = ttk.Frame(frame)
-        ttk.Label(self.advanced, text="Habilidades (separadas por coma)").grid(row=0, column=0, sticky="w")
-        self.skills = ttk.Entry(self.advanced, width=46)
-        self.skills.grid(row=0, column=1, padx=(6, 10), sticky="w")
-        ttk.Label(self.advanced, text="Hardware declarado").grid(row=1, column=0, sticky="w", pady=(4, 0))
-        self.hardware = ttk.Entry(self.advanced, width=40)
-        self.hardware.grid(row=1, column=1, padx=(6, 10), sticky="w", pady=(4, 0))
+            parent, text="Añadir contexto opcional", variable=self.advanced_visible,
+            command=self._toggle_advanced, style="Card.TCheckbutton",
+        ).pack(anchor="w", pady=(10, 0))
+
+        self.advanced = tk.Frame(parent, bg=UI_SURFACE, bd=0)
+        grid = tk.Frame(self.advanced, bg=UI_SURFACE)
+        grid.pack(fill="x", pady=(8, 0))
+        grid.columnconfigure(1, weight=1)
+        grid.columnconfigure(3, weight=1)
+
+        def cell(row: int, col: int, text: str) -> None:
+            label(grid, text, font=FONT_SMALL, fg=UI_TEXT_MUTED).grid(
+                row=row, column=col, sticky="w", pady=(6, 2))
+
+        cell(0, 0, "Carrera / área")
+        self.career = ttk.Combobox(grid, values=CAREER_SUGGESTIONS, width=22)
+        self.career.grid(row=1, column=0, columnspan=2, sticky="we", padx=(0, 10))
+        cell(0, 2, "Plazo (meses)")
+        self.months = ttk.Entry(grid, width=10)
+        self.months.grid(row=1, column=2, sticky="w", padx=(0, 10))
+        cell(0, 3, "Presupuesto S/")
+        self.budget = ttk.Entry(grid, width=12)
+        self.budget.grid(row=1, column=3, sticky="w")
+
+        cell(2, 0, "Acceso a datos")
+        self.data_access = ttk.Combobox(grid, values=DATA_ACCESS_OPTIONS, width=22)
+        self.data_access.grid(row=3, column=0, columnspan=2, sticky="we", padx=(0, 10))
+        cell(2, 2, "Fuente o restricción")
+        self.detail = ttk.Entry(grid, width=24)
+        self.detail.grid(row=3, column=2, columnspan=2, sticky="we")
+
+        cell(4, 0, "Habilidades (separadas por coma)")
+        self.skills = ttk.Entry(grid, width=40)
+        self.skills.grid(row=5, column=0, columnspan=4, sticky="we")
+        cell(6, 0, "Hardware declarado")
+        self.hardware = ttk.Entry(grid, width=40)
+        self.hardware.grid(row=7, column=0, columnspan=4, sticky="we")
+
+        checks = tk.Frame(self.advanced, bg=UI_SURFACE)
+        checks.pack(fill="x", pady=(8, 0))
         self.check_public = tk.BooleanVar(value=False)
         self.check_no_gpu = tk.BooleanVar(value=False)
-        ttk.Checkbutton(self.advanced, text="Solo datos públicos", variable=self.check_public).grid(
-            row=2, column=0, sticky="w", pady=(4, 0)
-        )
-        ttk.Checkbutton(self.advanced, text="Sin GPU dedicada", variable=self.check_no_gpu).grid(
-            row=2, column=1, sticky="w", pady=(4, 0)
-        )
-
-        actions = ttk.Frame(frame)
-        actions.pack(fill="x", pady=(12, 0))
-        self.live_button = ttk.Button(
-            actions, text="Analizar mi idea", command=self._start_live, style="Primary.TButton"
-        )
-        self.live_button.pack(side="left")
-        self.local_button = ttk.Button(
-            actions, text="Explorar antecedentes documentales", command=self._start_local
-        )
-        self.local_button.pack(side="left", padx=10)
-        self.status = ttk.Label(actions, text="Sesión: modo local")
-        self.status.pack(side="right")
-
-        ttk.Label(
-            frame,
-            text=(
-                "La exploración documental solo recupera antecedentes del corpus: no genera propuesta, "
-                "no valida una tesis y no llama a un modelo."
-            ),
-            foreground="#444444",
-            wraplength=900,
-        ).pack(anchor="w", pady=(6, 0))
-        ttk.Label(
-            frame,
-            text=(
-                "Colección acotada: 119 documentos (OpenAlex y ALICIA/UNI), snapshot 2026-11-30, "
-                "sin búsqueda bibliográfica en tiempo real.\n"
-                "Asistencia preliminar: requiere revisión académica humana externa."
-            ),
-            foreground="#444444",
-        ).pack(anchor="w", pady=(8, 0))
-        ttk.Button(
-            frame, text="¿Qué incluye la colección documental?", command=self._show_corpus_info
-        ).pack(anchor="w", pady=(4, 0))
+        ttk.Checkbutton(checks, text="Solo datos públicos", variable=self.check_public,
+                        style="Card.TCheckbutton").pack(side="left")
+        ttk.Checkbutton(checks, text="Sin GPU dedicada", variable=self.check_no_gpu,
+                        style="Card.TCheckbutton").pack(side="left", padx=(16, 0))
 
     def _toggle_advanced(self) -> None:
         if self.advanced_visible.get():
-            self.advanced.pack(fill="x", pady=(4, 0))
+            self.advanced.pack(fill="x")
         else:
             self.advanced.pack_forget()
 
-    def _build_result(self) -> None:
+    def _build_workspace(self, parent) -> None:
         tk, ttk = self.tk, self.ttk
-        frame = self.result_tab
-        self.result_banner = ttk.Label(frame, text="Aún no hay resultados.", font=("Segoe UI", 11, "bold"))
+        workspace = tk.Frame(parent, bg=UI_BG, bd=0)
+        workspace.grid(row=0, column=1, sticky="nsew")
+
+        header = tk.Frame(workspace, bg=UI_BG)
+        header.pack(fill="x")
+        titles = tk.Frame(header, bg=UI_BG)
+        titles.pack(anchor="w")
+        self.result_banner = label(titles, "Tu espacio de trabajo", font=FONT_H1, bg=UI_BG)
         self.result_banner.pack(anchor="w")
-        self.result_detail = ttk.Label(frame, text="Escribe tu idea y pulsa «Analizar mi idea», o explora antecedentes sin IA.")
-        self.result_detail.pack(anchor="w", pady=(2, 8))
+        self.result_pill = badge(titles, "Sin ejecución", "neutral", bg=UI_BG)
+        self.result_pill.pack(anchor="w", pady=(4, 0))
+        self.result_detail = label(
+            titles,
+            "Escribe tu idea y pulsa «Analizar mi idea», o explora antecedentes sin IA.",
+            font=FONT_SMALL, fg=UI_TEXT_MUTED, bg=UI_BG, wraplength=640, justify="left",
+        )
+        self.result_detail.pack(anchor="w", pady=(4, 0))
 
-        self.result_notebook = ttk.Notebook(frame)
-        self.result_notebook.pack(fill="both", expand=True)
-        self.summary_text = self._text_tab("Resumen")
-        self.task_text = self._text_tab("Interpretación")
-        self.evidence_frame = ttk.Frame(self.result_notebook, padding=6)
-        self.result_notebook.add(self.evidence_frame, text="Antecedentes")
-        self._build_evidence()
-        self.proposal_text = self._text_tab("Propuesta")
-        self.validation_text = self._text_tab("Validación")
-        self.report_text = self._text_tab("Informe")
-        self.activity_text = self._text_tab("Actividad")
-
-        actions = ttk.Frame(frame)
-        actions.pack(fill="x", pady=(8, 0))
-        self.export_button = ttk.Button(actions, text="Exportar informe (Markdown)", command=self._export)
+        actions = tk.Frame(header, bg=UI_BG)
+        actions.pack(anchor="w", pady=(8, 0))
+        self.export_button = ttk.Button(actions, text="Exportar", command=self._export,
+                                        style="Secondary.TButton")
         self.export_button.pack(side="left")
-        ttk.Button(actions, text="Abrir carpeta de resultados", command=self._open_folder).pack(side="left", padx=10)
-        self.retry_button = ttk.Button(actions, text="Complementar y reintentar", command=self._retry_with_answers)
-        self.retry_button.pack(side="left")
+        self.folder_button = ttk.Button(actions, text="Abrir carpeta", command=self._open_folder,
+                                        style="TButton")
+        self.folder_button.pack(side="left", padx=8)
+        self.retry_button = ttk.Button(actions, text="Reintentar",
+                                       command=self._retry_with_answers, style="TButton")
+        self.retry_button.pack(side="left", padx=(0, 8))
         self.retry_button.state(["disabled"])
+        self.new_button = ttk.Button(actions, text="Nueva", command=self._new_investigation,
+                                     style="Ghost.TButton")
+        self.new_button.pack(side="left")
 
-    def _text_tab(self, title: str):
+        self._build_stage_strip(workspace)
+
+        self.result_notebook = ttk.Notebook(workspace)
+        self.result_notebook.pack(fill="both", expand=True, pady=(12, 0))
+        self._build_summary_tab()
+        self._build_proposal_tab()
+        self._build_evidence_tab()
+        self._build_validation_tab()
+        self._build_interpretation_tab()
+        self._build_report_tab()
+        self._build_activity_tab()
+        self._set_running(False)
+
+    def _build_stage_strip(self, parent) -> None:
         tk, ttk = self.tk, self.ttk
-        frame = ttk.Frame(self.result_notebook, padding=6)
-        text = tk.Text(frame, wrap="word", height=10)
-        scroll = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
-        text.configure(yscrollcommand=scroll.set)
-        text.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
-        text.configure(state="disabled")
-        self.result_notebook.add(frame, text=title)
-        return text
+        strip = surface(parent, padding=12)
+        strip.pack(fill="x", pady=(14, 0))
+        inner = strip.inner
+        row = tk.Frame(inner, bg=UI_SURFACE)
+        row.pack(fill="x")
+        for key, short in STAGE_CHIPS:
+            chip = tk.Frame(row, bg=UI_SURFACE)
+            chip.pack(side="left", padx=(0, 18))
+            dot = tk.Label(chip, text="●", fg=UI_BORDER, bg=UI_SURFACE, font=(FONT_SMALL[0], 11))
+            dot.pack(side="left")
+            text = label(chip, short, font=FONT_SMALL, fg=UI_TEXT_FAINT, bg=UI_SURFACE)
+            text.pack(side="left", padx=(4, 0))
+            self.stage_chips[key] = (dot, text)
+        self.progress = ttk.Progressbar(inner, mode="indeterminate", style="Horizontal.TProgressbar")
+        self.progress.pack(fill="x", pady=(10, 0))
 
-    def _build_evidence(self) -> None:
-        ttk = self.ttk
+    def _build_summary_tab(self) -> None:
+        tk = self.tk
+        tab = tk.Frame(self.result_notebook, bg=UI_SURFACE)
+        self.result_notebook.add(tab, text="Resumen")
+        self.summary_tab = tab
+        _canvas, scroll = scrollable(tab, bg=UI_SURFACE)
+
+        self.empty_state = tk.Frame(scroll, bg=UI_SURFACE)
+        box = tk.Frame(self.empty_state, bg=UI_SURFACE, padx=28, pady=28)
+        box.pack(anchor="nw")
+        label(box, "Empieza con una idea de investigación", font=FONT_H1, bg=UI_SURFACE).pack(anchor="w")
+        label(box, "ThesisAgent AI la convierte en una propuesta preliminar con evidencia del corpus.",
+              font=FONT_BODY, fg=UI_TEXT_MUTED, bg=UI_SURFACE, wraplength=560,
+              justify="left").pack(anchor="w", pady=(6, 14))
+        for title, detail in (
+            ("1. Configura una vez", "Clave, Free Tier y consentimiento. No se piden RPM, TPM ni márgenes."),
+            ("2. Analiza tu idea", "Recibes propuesta, evidencia, validación y limitaciones reales."),
+            ("3. Revisa y exporta", "Todo queda en una carpeta; puedes lanzar otra investigación sin reconfigurar."),
+        ):
+            card = surface(box, padding=12)
+            card.pack(fill="x", pady=4)
+            label(card.inner, title, font=FONT_SMALL_BOLD, fg=UI_ACCENT).pack(anchor="w")
+            label(card.inner, detail, font=FONT_SMALL, fg=UI_TEXT_MUTED,
+                  wraplength=560, justify="left").pack(anchor="w", pady=(2, 0))
+
+        self.processing_state = tk.Frame(scroll, bg=UI_SURFACE)
+        proc = tk.Frame(self.processing_state, bg=UI_SURFACE, padx=28, pady=48)
+        proc.pack(anchor="nw")
+        label(proc, "Trabajando en tu investigación…", font=FONT_H1, bg=UI_SURFACE).pack(anchor="w")
+        label(proc, "Verás aquí el avance real del sistema y, al terminar, los resultados.",
+              font=FONT_BODY, fg=UI_TEXT_MUTED, bg=UI_SURFACE).pack(anchor="w", pady=(6, 0))
+
+        self.results_body = tk.Frame(scroll, bg=UI_SURFACE)
+        hero = surface(self.results_body, padding=18)
+        hero.pack(fill="x")
+        self.hero_title = label(hero.inner, "Resultado", font=FONT_H2)
+        self.hero_title.pack(anchor="w")
+        self.hero_detail = label(hero.inner, "", font=FONT_SMALL, fg=UI_TEXT_MUTED,
+                                  wraplength=600, justify="left")
+        self.hero_detail.pack(anchor="w", pady=(4, 0))
+
+        metrics = tk.Frame(self.results_body, bg=UI_SURFACE)
+        metrics.pack(fill="x", pady=(14, 0))
+        for index, (key, caption, hint) in enumerate((
+            ("attempts", "Intentos de API", "de un máximo local de 18"),
+            ("sessions", "Sesiones de diálogo", "máximo local 2"),
+            ("tokens", "Tokens reportados", "solo si el proveedor los informa"),
+            ("documents", "Documentos recuperados", "del corpus congelado"),
+        )):
+            row, column = divmod(index, 2)
+            tile = metric_card(metrics, caption, "—", hint)
+            tile.grid(row=row, column=column, sticky="nsew", padx=(0 if column == 0 else 10, 0),
+                      pady=(0 if row == 0 else 10, 0))
+            metrics.columnconfigure(column, weight=1)
+            self.metric_values[key] = tile.value_label
+
+        corpus = surface(self.results_body, padding=18)
+        corpus.pack(fill="x", pady=(14, 0))
+        section_header(corpus.inner, "Cobertura documental",
+                       "Similitud léxica del corpus, no probabilidad ni calidad científica.").pack(fill="x")
+        self.coverage = CoverageBar(corpus.inner, bg=UI_SURFACE)
+        self.coverage.pack(fill="x", pady=(8, 0))
+
+        limits = surface(self.results_body, padding=18)
+        limits.pack(fill="x", pady=(14, 0))
+        section_header(limits.inner, "Limitaciones de esta ejecución",
+                       "Lo que el sistema no puede garantizar.").pack(fill="x")
+        self.limits_holder = tk.Frame(limits.inner, bg=UI_SURFACE)
+        self.limits_holder.pack(fill="x", pady=(8, 0))
+
+        storage = surface(self.results_body, padding=18)
+        storage.pack(fill="x", pady=(14, 0))
+        section_header(storage.inner, "Trazabilidad", "Dónde quedó guardada la ejecución.").pack(fill="x")
+        self.storage_text = label(storage.inner, "Aún no hay resultados guardados.",
+                                   font=FONT_SMALL, fg=UI_TEXT_MUTED, wraplength=600, justify="left")
+        self.storage_text.pack(anchor="w", pady=(6, 0))
+
+        self.summary_text = rich_text(self.results_body, height=8, bg=UI_SURFACE)
+        self._show_state("empty")
+
+    def _build_proposal_tab(self) -> None:
+        tk = self.tk
+        tab = tk.Frame(self.result_notebook, bg=UI_SURFACE)
+        self.result_notebook.add(tab, text="Propuesta")
+        holder = surface(tab, padding=18)
+        holder.pack(fill="both", expand=True)
+        section_header(holder.inner, "Propuesta preliminar",
+                       "Borrador asistido; requiere revisión académica humana.").pack(fill="x")
+        self.proposal_text = rich_text(holder.inner, height=18, bg=UI_SURFACE)
+
+    def _build_evidence_tab(self) -> None:
+        tk, ttk = self.tk, self.ttk
+        tab = tk.Frame(self.result_notebook, bg=UI_SURFACE)
+        self.result_notebook.add(tab, text="Evidencia")
+        holder = surface(tab, padding=18)
+        holder.pack(fill="both", expand=True)
+        section_header(holder.inner, "Antecedentes documentales",
+                       "Orden léxico por similitud TF-IDF; no mide pertinencia ni calidad.").pack(fill="x")
+        self.chart = ScoreBarChart(holder.inner, bg=UI_SURFACE, height=236)
+        self.chart.pack(fill="x", pady=(10, 0))
+
+        table = tk.Frame(holder.inner, bg=UI_SURFACE)
+        table.pack(fill="both", expand=True, pady=(10, 0))
         columns = ("id", "title", "year", "score", "url")
-        self.evidence_tree = ttk.Treeview(self.evidence_frame, columns=columns, show="headings", height=8)
+        self.evidence_tree = ttk.Treeview(table, columns=columns, show="headings", height=8)
         for column, heading, width in (
-            ("id", "ID", 130), ("title", "Título", 420), ("year", "Año", 60),
-            ("score", "Score (no probabilidad)", 120), ("url", "URL", 260),
+            ("id", "ID", 80), ("title", "Título", 300), ("year", "Año", 50),
+            ("score", "Score léxico (no probabilidad)", 130), ("url", "URL", 160),
         ):
             self.evidence_tree.heading(column, text=heading)
             self.evidence_tree.column(column, width=width, anchor="w")
         self.evidence_tree.pack(fill="both", expand=True)
         self.evidence_tree.bind("<Double-1>", self._open_selected_link)
-        self.evidence_stats = ttk.Label(self.evidence_frame, text="")
+        self.evidence_stats = label(holder.inner, "", font=FONT_SMALL, fg=UI_TEXT_MUTED,
+                                     wraplength=600, justify="left")
         self.evidence_stats.pack(anchor="w", pady=(6, 0))
-        self.lines_text = self.tk.Text(self.evidence_frame, height=4, wrap="word")
-        self.lines_text.configure(state="disabled")
-        self.lines_text.pack(fill="x", pady=(6, 0))
+        self.lines_text = rich_text(holder.inner, height=5, bg=UI_SURFACE)
+
+    def _build_validation_tab(self) -> None:
+        tk = self.tk
+        tab = tk.Frame(self.result_notebook, bg=UI_SURFACE)
+        self.result_notebook.add(tab, text="Validación")
+        holder = surface(tab, padding=18)
+        holder.pack(fill="both", expand=True)
+        section_header(holder.inner, "Validación determinista",
+                       "Controles por reglas; no sustituye la revisión humana.").pack(fill="x")
+        self.validation_text = rich_text(holder.inner, height=16, bg=UI_SURFACE)
+
+    def _build_interpretation_tab(self) -> None:
+        tk = self.tk
+        tab = tk.Frame(self.result_notebook, bg=UI_SURFACE)
+        self.result_notebook.add(tab, text="Lectura")
+        holder = surface(tab, padding=18)
+        holder.pack(fill="both", expand=True)
+        section_header(holder.inner, "Cómo se interpretó tu idea",
+                       "Resumen del TaskSpec; no es una evaluación de tu persona.").pack(fill="x")
+        self.task_text = rich_text(holder.inner, height=14, bg=UI_SURFACE)
+
+    def _build_report_tab(self) -> None:
+        tk = self.tk
+        tab = tk.Frame(self.result_notebook, bg=UI_SURFACE)
+        self.result_notebook.add(tab, text="Informe")
+        holder = surface(tab, padding=18)
+        holder.pack(fill="both", expand=True)
+        section_header(holder.inner, "Informe exportable",
+                       "Markdown generado por la ejecución; puedes exportarlo.").pack(fill="x")
+        self.report_text = rich_text(holder.inner, height=18, bg=UI_SURFACE)
+
+    def _build_activity_tab(self) -> None:
+        tk = self.tk
+        tab = tk.Frame(self.result_notebook, bg=UI_SURFACE)
+        self.result_notebook.add(tab, text="Actividad")
+        holder = surface(tab, padding=18)
+        holder.pack(fill="both", expand=True)
+        section_header(holder.inner, "Actividad real del sistema",
+                       "Eventos del pipeline y uso registrado; detalle técnico secundario.").pack(fill="x")
+        self.activity_text = rich_text(holder.inner, height=16, bg=UI_SURFACE)
 
     # ------------------------------------------------------------- form data
     def form_values(self) -> dict:
@@ -407,6 +676,15 @@ class App:
             "constraints": constraints,
         }
 
+    # -------------------------------------------------------------- state views
+    def _show_state(self, state: str) -> None:
+        for name, frame in (("empty", self.empty_state), ("processing", self.processing_state),
+                            ("results", self.results_body)):
+            if name == state:
+                frame.pack(fill="both", expand=True, pady=(8, 0))
+            else:
+                frame.pack_forget()
+
     # -------------------------------------------------------------- session
     def _open_config(self) -> None:
         if self._running:
@@ -420,66 +698,75 @@ class App:
         window.title("Configuración de la sesión")
         window.transient(self.root)
         window.grab_set()
-        frame = ttk.Frame(window, padding=14)
-        frame.pack(fill="both", expand=True)
+        window.configure(bg=UI_BG)
+        window.minsize(580, 560)
+        try:
+            window.attributes("-alpha", 1.0)
+        except tk.TclError:
+            pass
+        outer = tk.Frame(window, bg=UI_BG, padx=18, pady=18)
+        outer.pack(fill="both", expand=True)
 
-        ttk.Label(
-            frame, text="Solo necesitas tu clave y dos confirmaciones. Los límites de uso se gestionan automáticamente.",
-            wraplength=560,
-        ).pack(anchor="w")
-        ttk.Label(frame, text="Modelo: gemini-3.1-flash-lite (ratificado, solo lectura)").pack(anchor="w", pady=(8, 0))
-        ttk.Label(frame, text="Clave de API (enmascarada)").pack(anchor="w", pady=(8, 2))
-        key_entry = ttk.Entry(frame, show="*", width=52)
-        key_entry.pack(anchor="w")
+        card = surface(outer, padding=20)
+        card.pack(fill="both", expand=True)
+        inner = card.inner
+        section_header(
+            inner, "Configura tu sesión una sola vez",
+            "ThesisAgent AI gestiona los límites internamente; no necesitas RPM, TPM ni márgenes.",
+        ).pack(fill="x")
+        secure_ok = session_store.secure_store_available()
         stored = bool(self._api_key)
-        stored_label = ttk.Label(
-            frame,
-            text=(
-                "Hay una clave guardada en este equipo. Escribe otra para reemplazarla o usa «Eliminar clave»."
-                if stored else "La clave se mantiene en memoria salvo que elijas recordarla."
-            ),
-            foreground="#444444",
-        )
-        stored_label.pack(anchor="w", pady=(2, 0))
+        info = tk.Frame(inner, bg=UI_SURFACE)
+        info.pack(fill="x", pady=(10, 0))
+        label(info, "Modelo ratificado", font=FONT_SMALL, fg=UI_TEXT_MUTED).pack(side="left")
+        label(info, "gemini-3.1-flash-lite", font=FONT_SMALL_BOLD, fg=UI_TEXT).pack(side="left", padx=(8, 0))
+        badge(info, "Solo lectura", "neutral", bg=UI_SURFACE).pack(side="left", padx=(12, 0))
+        badge(info, "DPAPI disponible" if secure_ok else "Solo memoria", 
+              "success" if secure_ok else "warning", bg=UI_SURFACE).pack(side="right")
+
+        label(inner, "Clave de API (enmascarada)", font=FONT_SMALL_BOLD,
+              fg=UI_TEXT_MUTED).pack(anchor="w", pady=(14, 2))
+        key_entry = ttk.Entry(inner, show="*", width=56)
+        key_entry.pack(anchor="w")
+        label(
+            inner,
+            ("Hay una clave guardada en este equipo. Escribe otra para reemplazarla."
+             if stored else "La clave se mantiene en memoria salvo que elijas recordarla."),
+            font=FONT_SMALL, fg=UI_TEXT_MUTED,
+        ).pack(anchor="w", pady=(3, 0))
 
         free = tk.BooleanVar(value=bool(self.session and self.session.free_tier_confirmed))
         consent = tk.BooleanVar(value=bool(self.session and self.session.consent_accepted))
-        ttk.Checkbutton(frame, text="Confirmo plan Free Tier sin facturación", variable=free).pack(anchor="w", pady=(8, 0))
+        ttk.Checkbutton(inner, text="Confirmo plan Free Tier sin facturación", variable=free,
+                        style="Card.TCheckbutton").pack(anchor="w", pady=(14, 2))
         ttk.Checkbutton(
-            frame,
-            text="Acepto enviar mi consulta a Google y no incluir datos sensibles",
-            variable=consent,
+            inner, text="Acepto enviar mi consulta a Google y no incluir datos sensibles",
+            variable=consent, style="Card.TCheckbutton",
         ).pack(anchor="w")
 
-        remember = tk.BooleanVar(value=stored and session_store.secure_store_available())
+        remember = tk.BooleanVar(value=stored and secure_ok)
         remember_box = ttk.Checkbutton(
-            frame,
-            text="Recordar la clave en este equipo (almacén seguro de Windows)",
-            variable=remember,
+            inner, text="Recordar la clave en este equipo (almacén seguro de Windows)",
+            variable=remember, style="Card.TCheckbutton",
         )
-        remember_box.pack(anchor="w", pady=(6, 0))
-        if not session_store.secure_store_available():
+        remember_box.pack(anchor="w", pady=(8, 0))
+        if not secure_ok:
             remember_box.state(["disabled"])
-            ttk.Label(
-                frame,
-                text="El almacén seguro del sistema no está disponible; la clave quedará solo en memoria.",
-                foreground="#a15c00",
-            ).pack(anchor="w")
+            label(inner, "El almacén seguro no está disponible; la clave quedará solo en memoria.",
+                  font=FONT_SMALL, fg=UI_WARNING).pack(anchor="w", pady=(2, 0))
 
-        links = ttk.Frame(frame)
-        links.pack(anchor="w", pady=(8, 0))
-        for label, url in AI_STUDIO_LINKS:
-            link = ttk.Label(links, text=label, foreground="#0b5394", cursor="hand2")
-            link.pack(side="left", padx=(0, 12))
+        links = tk.Frame(inner, bg=UI_SURFACE)
+        links.pack(anchor="w", pady=(10, 0))
+        for text, url in AI_STUDIO_LINKS:
+            link = label(links, text, font=FONT_SMALL_BOLD, fg=UI_ACCENT,
+                         bg=UI_SURFACE, cursor="hand2")
+            link.pack(side="left", padx=(0, 14))
             link.bind("<Button-1>", lambda _event, target=url: webbrowser.open(target))
-        ttk.Label(
-            frame,
-            text=(
-                "Puedes comprobar proyecto, plan y uso en AI Studio. La aplicación no verifica la cuota real "
-                "del proveedor ni guarda la clave en texto plano."
-            ),
-            wraplength=560,
-            foreground="#444444",
+        label(
+            inner,
+            "Puedes comprobar proyecto, plan y uso en AI Studio. La app no verifica la cuota real "
+            "del proveedor ni guarda la clave en texto plano.",
+            font=FONT_SMALL, fg=UI_TEXT_MUTED, wraplength=560, justify="left",
         ).pack(anchor="w", pady=(6, 0))
 
         def save() -> None:
@@ -493,33 +780,21 @@ class App:
             except OperationError as error:
                 self._message("Configuración incompleta", self._friendly_error(error))
                 return
+            config = {
+                "model": session.model,
+                "free_tier_confirmed": True,
+                "consent_accepted": True,
+                "confirmed_at": session.confirmed_at.isoformat(),
+            }
             try:
-                session_store.save(
-                    {
-                        "model": session.model,
-                        "free_tier_confirmed": True,
-                        "consent_accepted": True,
-                        "confirmed_at": session.confirmed_at.isoformat(),
-                    },
-                    key=key,
-                    remember_key=bool(remember.get()),
-                    path=self.session_path,
-                )
+                session_store.save(config, key=key, remember_key=bool(remember.get()),
+                                   path=self.session_path)
             except session_store.SecureStoreUnavailable:
-                session_store.save(
-                    {
-                        "model": session.model,
-                        "free_tier_confirmed": True,
-                        "consent_accepted": True,
-                        "confirmed_at": session.confirmed_at.isoformat(),
-                    },
-                    key=None,
-                    remember_key=False,
-                    path=self.session_path,
-                )
+                session_store.save(config, key=None, remember_key=False, path=self.session_path)
                 self._message(
                     "Clave solo en memoria",
-                    "El almacén seguro no está disponible. La configuración se guardó, pero la clave se usará solo en esta sesión.",
+                    "El almacén seguro no está disponible. La configuración se guardó, pero la clave "
+                    "se usará solo en esta sesión.",
                 )
             self._apply_session(values, key)
             key_entry.delete(0, "end")
@@ -527,22 +802,31 @@ class App:
 
         def delete_key() -> None:
             session_store.clear_key(self.session_path)
-            self.status.configure(text="Sesión viva lista · clave en memoria")
+            self._set_status("Sesión viva lista · clave en memoria", "info")
             remember.set(False)
-            self._message("Clave eliminada", "La clave guardada en el sistema fue eliminada. La copia en memoria se conserva hasta cerrar la aplicación.")
+            self._message(
+                "Clave eliminada",
+                "La clave guardada en el sistema fue eliminada. La copia en memoria se conserva "
+                "hasta cerrar la aplicación.",
+            )
 
         def delete_all() -> None:
             session_store.delete(self.session_path)
             self.session = None
             self._api_key = None
-            self.status.configure(text="Sesión: modo local")
+            self._set_status("Sesión: modo local", "neutral")
             window.destroy()
 
-        buttons = ttk.Frame(frame)
-        buttons.pack(fill="x", pady=(12, 0))
-        ttk.Button(buttons, text="Guardar", command=save, style="Primary.TButton").pack(side="right")
-        ttk.Button(buttons, text="Eliminar clave guardada", command=delete_key).pack(side="left")
-        ttk.Button(buttons, text="Eliminar configuración", command=delete_all).pack(side="left", padx=8)
+        buttons = tk.Frame(inner, bg=UI_SURFACE)
+        buttons.pack(fill="x", pady=(18, 0))
+        ttk.Button(buttons, text="Guardar configuración", command=save,
+                   style="Primary.TButton").pack(side="right")
+        secondary = tk.Frame(inner, bg=UI_SURFACE)
+        secondary.pack(fill="x", pady=(8, 0))
+        ttk.Button(secondary, text="Eliminar clave guardada", command=delete_key,
+                   style="TButton").pack(side="left")
+        ttk.Button(secondary, text="Eliminar configuración", command=delete_all,
+                   style="Ghost.TButton").pack(side="left", padx=8)
 
     def _apply_session(self, values: dict, key: str) -> None:
         """Validate confirmations, keep the key by reference and update the status line."""
@@ -551,7 +835,7 @@ class App:
         session = build_session(values)
         self.session = session
         self._api_key = key.strip()
-        self.status.configure(text="Sesión viva lista")
+        self._set_status("Sesión viva lista", "success")
 
     # ---------------------------------------------------------------- running
     def _start_local(self) -> None:
@@ -611,7 +895,7 @@ class App:
             return
         self._reset_result_view(initial_activity)
         self._set_running(True)
-        self.notebook.select(self.result_tab)
+        self._show_state("processing")
 
         def run():
             try:
@@ -638,16 +922,40 @@ class App:
                     self._render(payload)
                 else:
                     name, detail = payload
-                    self.result_banner.configure(text="No se pudo completar")
-                    self.result_detail.configure(text=self._friendly_error(name, detail))
-                    self._append_activity(
-                        {"stage": "diagnostic", "summary": f"Detalle técnico: {name}", "status": "error"}
-                    )
+                    self._render_failure(name, detail)
                 return
         except queue.Empty:
             pass
         if self._running:
             self.root.after(120, self._poll)
+
+    def _render_failure(self, name: str, detail: str) -> None:
+        self._show_state("results")
+        friendly = self._friendly_error(name, detail)
+        self.result_banner.configure(text="No se pudo completar")
+        self.result_pill.configure(text="Error", bg=UI_DANGER_SOFT, fg=UI_DANGER)
+        self.result_detail.configure(text=friendly)
+        self.hero_title.configure(text="La ejecución no terminó")
+        self.hero_detail.configure(text=friendly)
+        for value in self.metric_values.values():
+            value.configure(text="—")
+        self.chart.render([])
+        self.coverage.render(None, None)
+        for child in self.limits_holder.winfo_children():
+            child.destroy()
+        label(self.limits_holder, "No se generaron resultados nuevos; tus ejecuciones anteriores se conservan.",
+              font=FONT_SMALL, fg=UI_TEXT_MUTED, wraplength=600, justify="left").pack(anchor="w")
+        self.storage_text.configure(text="No se guardó una ejecución nueva.")
+        self._set_rich(self.summary_text, [
+            ("Puedes intentarlo de nuevo o seguir con la exploración local.\n", "body"),
+            ("El detalle técnico quedó registrado en la pestaña Actividad.\n", "muted"),
+        ])
+        self._append_activity(
+            {"stage": "diagnostic", "summary": f"Detalle técnico: {name}", "status": "error"}
+        )
+        self.result_detail.configure(text=friendly)
+        self.retry_button.state(["disabled"])
+        self.export_button.state(["disabled"])
 
     def _set_running(self, running: bool) -> None:
         self._running = running
@@ -656,8 +964,22 @@ class App:
             button.state(state)
         if running:
             self.export_button.state(["disabled"])
-        elif self._result:
-            self.export_button.state(["!disabled"])
+            try:
+                self.progress.pack(fill="x", pady=(10, 0))
+                self.progress.start(14)
+            except Exception:  # noqa: BLE001
+                pass
+            for dot, text in self.stage_chips.values():
+                dot.configure(fg=UI_BORDER)
+                text.configure(fg=UI_TEXT_FAINT)
+        else:
+            try:
+                self.progress.stop()
+                self.progress.pack_forget()
+            except Exception:  # noqa: BLE001
+                pass
+            if self._result:
+                self.export_button.state(["!disabled"])
 
     def _on_close(self) -> None:
         if self._running:
@@ -671,21 +993,46 @@ class App:
         self._api_key = None
         self.root.destroy()
 
+    def _new_investigation(self) -> None:
+        if self._running:
+            return
+        self._reset_result_view("Escribe una nueva idea para empezar otra investigación.")
+        self._show_state("empty")
+        self.result_banner.configure(text="Tu espacio de trabajo")
+        self.result_pill.configure(text="Sin ejecución", bg=UI_NEUTRAL_SOFT, fg=UI_TEXT_MUTED)
+        self.result_detail.configure(text="Describe tu idea y pulsa «Analizar mi idea».")
+        self.query.delete("1.0", "end")
+        self.query.focus_set()
+
     def _reset_result_view(self, initial_activity: str) -> None:
         self._result = None
         self._activity_events = []
         self.result_banner.configure(text="Analizando…")
+        self.result_pill.configure(text="En curso", bg=UI_INFO_SOFT, fg=UI_INFO)
         self.result_detail.configure(text=initial_activity)
         for widget in (self.summary_text, self.task_text, self.proposal_text,
                        self.validation_text, self.report_text, self.activity_text):
-            self._write(widget, "")
+            self._set_rich(widget, [])
+        self._set_rich(self.lines_text, [])
         for item in self.evidence_tree.get_children():
             self.evidence_tree.delete(item)
         self.evidence_stats.configure(text="")
-        self._write(self.lines_text, "")
+        self.chart.render([])
+        self.coverage.render(None, None)
+        for value in self.metric_values.values():
+            value.configure(text="—")
+        self.hero_title.configure(text="Resultado")
+        self.hero_detail.configure(text="")
+        for child in self.limits_holder.winfo_children():
+            child.destroy()
+        self.storage_text.configure(text="Aún no hay resultados guardados.")
         self.retry_button.state(["disabled"])
         self.export_button.state(["disabled"])
         self._append_activity({"stage": "pipeline", "summary": initial_activity, "status": "running"})
+
+    def retry_button_state(self, enabled: bool) -> None:  # pragma: no cover - compatibility shim
+        if hasattr(self, "retry_button"):
+            self.retry_button.state(["!disabled"] if enabled else ["disabled"])
 
     def _append_activity(self, event: dict) -> None:
         if not isinstance(event, dict):
@@ -694,31 +1041,50 @@ class App:
         stage = str(event.get("stage") or "pipeline")
         summary = str(event.get("summary") or "")
         status = str(event.get("status") or "")
-        label = STAGE_LABELS.get(stage, stage.replace("_", " ").capitalize())
-        self.result_detail.configure(text=f"{label}…")
-        line = f"{label}: {summary}" + (f" [{status}]" if status else "")
+        friendly = STAGE_LABELS.get(stage, stage.replace("_", " ").capitalize())
+        if stage in self.stage_chips:
+            dot, text = self.stage_chips[stage]
+            lowered = status.lower()
+            if lowered in {"failed", "error"}:
+                dot.configure(fg=UI_DANGER)
+                text.configure(fg=UI_DANGER)
+            elif lowered in {"completed", "success", "ok"}:
+                dot.configure(fg=UI_SUCCESS)
+                text.configure(fg=UI_SUCCESS)
+            else:
+                dot.configure(fg=UI_ACCENT)
+                text.configure(fg=UI_ACCENT)
+        self.result_detail.configure(text=f"{friendly}…")
+        line = f"{friendly}: {summary}" + (f" [{status}]" if status else "")
         current = self.activity_text.get("1.0", "end").strip()
         text = f"{current}\n{line}" if current else line
-        self._write(self.activity_text, text)
+        self._set_rich(self.activity_text, [(text, "body")])
         self.activity_text.see("end")
 
-    # ---------------------------------------------------------------- render
-    def _write(self, widget, text: str) -> None:
+    # ---------------------------------------------------------------- render helpers
+    def _set_rich(self, widget, parts) -> None:
         widget.configure(state="normal")
         widget.delete("1.0", "end")
-        widget.insert("1.0", text)
+        for text, tag in parts:
+            widget.insert("end", text, tag)
         widget.configure(state="disabled")
 
     def _render(self, result: dict) -> None:
+        self._show_state("results")
         status = result.get("status")
         mode = result.get("mode")
         if mode == "local_retrieval":
+            kind = "info"
             self.result_banner.configure(text="Antecedentes documentales")
+            self.result_pill.configure(text="Exploración local", bg=UI_INFO_SOFT, fg=UI_INFO)
             self.result_detail.configure(text=LOCAL_LABEL)
         else:
+            kind = status_kind(status)
             self.result_banner.configure(text=STATUS_LABELS.get(status, "Resultado"))
             reason = result.get("close_reason") or ""
-            self.result_detail.configure(text=REASON_LABELS.get(reason, "Revisa el resumen y las limitaciones."))
+            self.result_detail.configure(
+                text=REASON_LABELS.get(reason, "Revisa el resumen y las limitaciones.")
+            )
         self._render_summary(result)
         self._render_task(result)
         self._render_evidence(result)
@@ -731,73 +1097,129 @@ class App:
         self.export_button.state(["!disabled"])
         if needs_answers:
             self.result_detail.configure(
-                text="Hay preguntas reales pendientes. Complétalas y pulsa «Complementar y reintentar»."
+                text="Hay preguntas reales pendientes. Complétalas y pulsa «Reintentar»."
             )
+        self._apply_pill(status, mode)
+
+    def _apply_pill(self, status, mode) -> None:
+        if mode == "local_retrieval":
+            self.result_pill.configure(text="Exploración local", bg=UI_INFO_SOFT, fg=UI_INFO)
+            return
+        kind = status_kind(status)
+        text = {
+            "success": "Aprobada por controles",
+            "warning": "Resultado parcial",
+            "danger": "Falló",
+            "info": "Requiere tu respuesta",
+        }.get(kind, "Resultado")
+        bg, fg = {
+            "success": (UI_SUCCESS_SOFT, UI_SUCCESS),
+            "warning": (UI_WARNING_SOFT, UI_WARNING),
+            "danger": (UI_DANGER_SOFT, UI_DANGER),
+            "info": (UI_INFO_SOFT, UI_INFO),
+            "neutral": (UI_NEUTRAL_SOFT, UI_TEXT_MUTED),
+        }[kind]
+        self.result_pill.configure(text=text, bg=bg, fg=fg)
 
     def _render_summary(self, result: dict) -> None:
         metrics = result.get("metrics") or {}
         evidence = result.get("evidence") or {}
         statistics = evidence.get("statistics") or result.get("statistics") or {}
         corpus = statistics.get("corpus") or {}
+        topic = statistics.get("topic") or {}
+        documents = evidence.get("documents") or result.get("documents") or []
         status = result.get("status")
-        lines = [
-            f"Resultado: {STATUS_LABELS.get(status, status)}",
-            f"Qué significa: {REASON_LABELS.get(result.get('close_reason') or '', 'Revisa las limitaciones.')}",
-            f"Colección: 119 documentos del snapshot 2026-11-30 (OpenAlex y ALICIA/UNI); "
-            f"sin búsqueda bibliográfica en tiempo real.",
-        ]
-        if result.get("label"):
-            lines.append(f"Aviso: {result['label']}")
-        if metrics:
-            lines.append(
-                f"Uso de esta investigación: {metrics.get('llm_calls')} intentos de API · "
-                f"{metrics.get('sessions')} sesión(es) de diálogo"
-            )
-            if metrics.get("usage_report"):
-                lines.append(
-                    f"Tokens reportados: {metrics.get('tokens_reported')} "
-                    f"(reporte {metrics.get('usage_report')})"
-                )
-            lines.append("La cuota real del proveedor no se verifica automáticamente.")
-        if result.get("storage"):
-            storage = result["storage"]
-            lines.append(
-                "Resultados guardados: " + (storage.get("run_dir") or "No se pudo guardar la carpeta")
-            )
+        reason = REASON_LABELS.get(result.get("close_reason") or "", "Revisa las limitaciones.")
+        self.hero_title.configure(
+            text="Antecedentes documentales" if result.get("mode") == "local_retrieval"
+            else "Resumen de la ejecución"
+        )
+        self.hero_detail.configure(text=reason)
+
+        self.metric_values["attempts"].configure(
+            text=str(metrics.get("llm_calls", "—")) if metrics else "—")
+        self.metric_values["sessions"].configure(
+            text=str(metrics.get("sessions", "—")) if metrics else "—")
+        tokens = metrics.get("tokens_reported")
+        self.metric_values["tokens"].configure(
+            text=("—" if tokens is None else str(tokens)) if metrics else "—")
+        self.metric_values["documents"].configure(text=str(len(documents)))
+
+        total = corpus.get("document_count")
+        self.coverage.render(topic.get("matched_count"), total)
+
+        for child in self.limits_holder.winfo_children():
+            child.destroy()
+        limitations = result.get("limitations") or []
+        if limitations:
+            for item in limitations:
+                label(self.limits_holder, f"• {item}", font=FONT_SMALL, fg=UI_TEXT_MUTED,
+                      wraplength=600, justify="left").pack(anchor="w", pady=1)
+        else:
+            label(self.limits_holder, "Sin limitaciones adicionales reportadas por esta ejecución.",
+                  font=FONT_SMALL, fg=UI_TEXT_MUTED).pack(anchor="w")
+
+        storage = result.get("storage") or {}
+        if storage.get("run_dir"):
+            text = f"Resultados guardados en: {storage['run_dir']}"
             for error in storage.get("errors") or []:
-                lines.append(f"  - No se pudo guardar: {error}")
-        lines.append("")
-        lines.extend(f"- {item}" for item in (result.get("limitations") or []))
-        self._write(self.summary_text, "\n".join(lines))
+                text += f"\nNo se pudo guardar: {error}"
+        else:
+            text = "La ejecución no reportó una carpeta de resultados."
+        self.storage_text.configure(text=text)
+
+        parts = [("Resumen de la ejecución", "h2")]
+        if result.get("label"):
+            parts.append((f"Aviso: {result['label']}\n", "warning"))
+        if metrics:
+            parts.append((
+                f"Uso: {metrics.get('llm_calls')} intentos de API · {metrics.get('sessions')} sesión(es). "
+                "La cuota real del proveedor no se verifica automáticamente.\n", "muted"))
+            if metrics.get("usage_report"):
+                parts.append((f"Reporte de tokens: {metrics.get('usage_report')}.\n", "muted"))
+        if limitations:
+            parts.append(("Limitaciones\n", "h3"))
+            for item in limitations:
+                parts.append((f"• {item}\n", "bullet"))
+        if not result.get("mode") == "local_retrieval":
+            parts.append((
+                "Colección: 119 documentos del snapshot 2026-11-30 (OpenAlex y ALICIA/UNI); "
+                "sin búsqueda bibliográfica en tiempo real.\n", "muted"))
+        self._set_rich(self.summary_text, parts)
 
     def _render_task(self, result: dict) -> None:
         task = result.get("task")
         if not task:
-            self._write(self.task_text, "No se pudo interpretar tu idea en esta ejecución.")
+            self._set_rich(self.task_text, [("No se pudo interpretar tu idea en esta ejecución.\n", "danger")])
             return
         constraints = task.get("constraints") or {}
-        constraint_bits = []
+        bits = []
         if constraints.get("months") is not None:
-            constraint_bits.append(f"{constraints['months']} meses")
+            bits.append(f"{constraints['months']} meses")
         if constraints.get("budget") is not None:
-            constraint_bits.append(f"presupuesto S/{constraints['budget']}")
+            bits.append(f"presupuesto S/{constraints['budget']}")
         if constraints.get("data_access"):
-            constraint_bits.append(str(constraints["data_access"]))
+            bits.append(str(constraints["data_access"]))
         for item in constraints.get("data_constraints") or []:
             if isinstance(item, str) and item.strip():
-                constraint_bits.append(item.strip())
-        lines = [
-            f"Tema interpretado: {task.get('research_interest')}",
-            f"Alcance: {task.get('scope')}",
-            f"Restricciones declaradas: {', '.join(constraint_bits) if constraint_bits else 'ninguna explícita'}",
-            "",
-            "Aspectos por definir:",
+                bits.append(item.strip())
+        parts = [
+            ("Tema interpretado: ", "label"), (f"{task.get('research_interest')}\n", "body"),
+            ("Alcance: ", "label"), (f"{task.get('scope')}\n", "body"),
+            ("Restricciones declaradas: ", "label"),
+            (f"{', '.join(bits) if bits else 'ninguna explícita'}\n", "body"),
         ]
-        lines.extend(f"- {item}" for item in task.get("unknowns") or [])
-        lines.append("")
-        lines.append("Preguntas para continuar:")
-        lines.extend(f"- {item}" for item in task.get("clarification_questions") or [])
-        self._write(self.task_text, "\n".join(lines))
+        unknowns = task.get("unknowns") or []
+        if unknowns:
+            parts.append(("Aspectos por definir\n", "h3"))
+            for item in unknowns:
+                parts.append((f"• {item}\n", "bullet"))
+        questions = task.get("clarification_questions") or []
+        if questions:
+            parts.append(("Preguntas para continuar\n", "h3"))
+            for item in questions:
+                parts.append((f"• {item}\n", "bullet"))
+        self._set_rich(self.task_text, parts)
 
     def _render_evidence(self, result: dict) -> None:
         for item in self.evidence_tree.get_children():
@@ -810,6 +1232,7 @@ class App:
                 values=(doc.get("document_id"), doc.get("title"), doc.get("year"),
                         doc.get("score"), doc.get("url")),
             )
+        self.chart.render(documents)
         statistics = evidence.get("statistics") or result.get("statistics") or {}
         corpus = statistics.get("corpus") or {}
         topic = statistics.get("topic") or {}
@@ -819,69 +1242,94 @@ class App:
         self.evidence_stats.configure(
             text=(
                 f"Documentos mostrados: {len(documents)} · Colección: {corpus_count} documentos "
-                f"(snapshot 2026-11-30) · Coincidencias léxicas en la colección: {matched_text}. "
+                f"(snapshot 2026-11-30) · Coincidencias léxicas: {matched_text}. "
                 "El score ordena coincidencias; no es probabilidad ni mide calidad científica."
             )
         )
         lines = evidence.get("research_lines") or result.get("research_lines") or []
+        parts = [("Líneas preliminares de la FIIS", "h3"),
+                 ("Contexto, no citas ni reconocimiento oficial.\n", "muted")]
         if lines:
-            body = "Líneas preliminares de la FIIS (contexto, no citas ni reconocimiento oficial):\n" + "\n".join(
-                f"- {line.get('name')}" for line in lines
-            )
+            for line in lines:
+                parts.append((f"• {line.get('name')}\n", "bullet"))
         else:
-            body = "Sin líneas de investigación preliminares disponibles."
-        self._write(self.lines_text, body)
+            parts.append(("Sin líneas de investigación preliminares disponibles.\n", "muted"))
+        self._set_rich(self.lines_text, parts)
 
     def _render_proposal(self, result: dict) -> None:
         draft = result.get("draft") or {}
         selected = draft.get("selected")
         if not selected:
-            self._write(self.proposal_text, "No se generó una propuesta completa en esta ejecución.")
+            self._set_rich(self.proposal_text, [
+                ("No se generó una propuesta completa en esta ejecución.\n", "warning"),
+                ("Puedes responder las preguntas pendientes o explorar antecedentes.\n", "muted"),
+            ])
             return
-        lines = []
-        for key, label in (
+        parts = []
+        for key, label_text in (
             ("title", "Título"), ("question", "Pregunta"), ("objective", "Objetivo"),
             ("methodology", "Metodología"), ("data_requirements", "Datos requeridos"),
             ("evaluation_metrics", "Métricas"), ("plan", "Cronograma"),
             ("reference_ids", "Referencias"), ("limitations", "Limitaciones"),
         ):
-            lines.append(f"{label}: {selected.get(key)}")
-        self._write(self.proposal_text, "\n".join(lines))
+            parts.append((f"{label_text}", "label"))
+            parts.append((": ", "muted"))
+            parts.append((_stringify(selected.get(key)), "body"))
+            parts.append(("\n", "body"))
+        self._set_rich(self.proposal_text, parts)
 
     def _render_validation(self, result: dict) -> None:
         validation = result.get("validation")
         if validation is None:
-            self._write(self.validation_text, "La validación no se ejecutó en esta investigación.")
+            self._set_rich(self.validation_text, [
+                ("La validación no se ejecutó en esta investigación.\n", "muted"),
+            ])
             return
         status_labels = {"PASS": "Aprobada por los controles", "REVISE": "Requiere ajustes",
                          "INSUFFICIENT": "Evidencia insuficiente"}
         severity_labels = {"CRITICAL": "Crítico", "WARNING": "Advertencia", "INFO": "Información"}
-        lines = [f"Resultado: {status_labels.get(validation.get('status'), validation.get('status'))}", ""]
-        for finding in validation.get("findings") or []:
-            if isinstance(finding, dict):
-                severity = severity_labels.get(finding.get("severity"), finding.get("severity"))
-                field = str(finding.get("field") or "").replace("selected.", "").replace("_", " ")
-                detail = finding.get("action") or finding.get("message") or ""
-                lines.append(f"[{severity}] {field}: {detail}")
-        self._write(self.validation_text, "\n".join(lines))
+        kind = status_kind(validation.get("status"))
+        parts = [("Resultado", "label"),
+                 (f": {status_labels.get(validation.get('status'), validation.get('status'))}\n",
+                  "success" if kind == "success" else "warning" if kind == "warning" else "body")]
+        findings = validation.get("findings") or []
+        if findings:
+            parts.append(("Hallazgos\n", "h3"))
+            for finding in findings:
+                if isinstance(finding, dict):
+                    severity = severity_labels.get(finding.get("severity"), finding.get("severity"))
+                    field = str(finding.get("field") or "").replace("selected.", "").replace("_", " ")
+                    detail = finding.get("action") or finding.get("message") or ""
+                    tag = "danger" if str(severity).lower().startswith("crít") else "body"
+                    parts.append((f"• [{severity}] {field}: {detail}\n", tag))
+        else:
+            parts.append(("Sin hallazgos reportados.\n", "muted"))
+        self._set_rich(self.validation_text, parts)
 
     def _render_report(self, result: dict) -> None:
         report = result.get("report")
         if not report and result.get("mode") == "local_retrieval":
             report = export_markdown(result)
-        self._write(self.report_text, report or "Sin informe.")
+        self._set_rich(self.report_text, [(report or "Sin informe.", "body")])
 
     def _render_activity(self, result: dict) -> None:
-        lines = []
-        for attempt in result.get("attempts") or []:
-            lines.append(
-                f"Intento {attempt.get('attempt_index')} · fase {attempt.get('phase')} · "
-                f"HTTP {attempt.get('http_status')} · {attempt.get('error_type') or 'ok'} · "
-                f"{attempt.get('payload_bytes')} bytes"
-            )
-        if not lines:
-            lines.append("Sin intentos HTTP en esta ejecución.")
-        self._write(self.activity_text, "\n".join(lines))
+        parts = []
+        attempts = result.get("attempts") or []
+        if attempts:
+            parts.append(("Intentos de API registrados\n", "h3"))
+            for attempt in attempts:
+                parts.append((
+                    f"• Intento {attempt.get('attempt_index')} · fase {attempt.get('phase')} · "
+                    f"HTTP {attempt.get('http_status')} · {attempt.get('error_type') or 'ok'} · "
+                    f"{attempt.get('payload_bytes')} bytes\n", "bullet"))
+        else:
+            parts.append(("Sin intentos HTTP en esta ejecución.\n", "muted"))
+        if self._activity_events:
+            parts.append(("Eventos del pipeline\n", "h3"))
+            for event in self._activity_events[-40:]:
+                stage = STAGE_LABELS.get(str(event.get("stage") or ""), str(event.get("stage") or ""))
+                parts.append((f"• {stage}: {event.get('summary')} [{event.get('status')}]\n", "faint"))
+        self._set_rich(self.activity_text, parts)
 
     # ---------------------------------------------------------------- actions
     def _retry_with_answers(self) -> None:
@@ -905,19 +1353,29 @@ class App:
         window.title("Aclaraciones")
         window.transient(self.root)
         window.grab_set()
-        frame = ttk.Frame(window, padding=12)
-        frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Responde solo lo que quieras; el texto se añadirá a tu consulta.").pack(anchor="w")
-        ttk.Label(frame, text="\n".join(f"- {q}" for q in questions), wraplength=520).pack(anchor="w", pady=6)
-        answers = tk.Text(frame, height=8, wrap="word")
-        answers.pack(fill="both", expand=True)
+        window.configure(bg=UI_BG)
+        outer = tk.Frame(window, bg=UI_BG, padx=16, pady=16)
+        outer.pack(fill="both", expand=True)
+        card = surface(outer, padding=18)
+        card.pack(fill="both", expand=True)
+        label(card.inner, "Responde solo lo que quieras", font=FONT_TITLE).pack(anchor="w")
+        label(card.inner, "El texto se añadirá a tu consulta como una nueva ejecución.",
+              font=FONT_SMALL, fg=UI_TEXT_MUTED).pack(anchor="w", pady=(2, 8))
+        for question in questions:
+            label(card.inner, f"• {question}", font=FONT_SMALL, fg=UI_TEXT,
+                  wraplength=520, justify="left").pack(anchor="w", pady=1)
+        answers = tk.Text(card.inner, height=8, width=1, wrap="word", bd=0, relief="flat",
+                          bg=UI_SURFACE, fg=UI_TEXT, font=FONT_BODY, padx=10, pady=8,
+                          highlightthickness=1, highlightbackground=UI_BORDER)
+        answers.pack(fill="both", expand=True, pady=(8, 0))
         outcome = {"value": None}
 
         def accept() -> None:
             outcome["value"] = answers.get("1.0", "end").strip()
             window.destroy()
 
-        ttk.Button(frame, text="Aceptar", command=accept).pack(anchor="e", pady=(8, 0))
+        ttk.Button(card.inner, text="Aceptar", command=accept,
+                   style="Primary.TButton").pack(anchor="e", pady=(10, 0))
         self.root.wait_window(window)
         return outcome["value"]
 
@@ -1028,8 +1486,24 @@ def write_markdown(path: str | Path, content: str) -> Path:
     return target
 
 
+def _enable_dpi_awareness() -> None:
+    """Make Tk render at native resolution instead of being bitmap-scaled by Windows."""
+    try:
+        import ctypes
+    except Exception:  # noqa: BLE001
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PER_MONITOR_AWARE
+    except Exception:  # noqa: BLE001
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def launch(argv=None) -> int:
     """Start the Tk event loop; return a diagnosable exit code when Tk is absent."""
+    _enable_dpi_awareness()
     try:
         import tkinter as tk
     except ImportError:

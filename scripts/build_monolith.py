@@ -55,7 +55,11 @@ MODULES = [
      "explore, export_markdown: mismo motor, sin cliente, propuesta ni dictamen."),
     ("run_service", "FASE 8D - Servicio de ejecución y persistencia",
      "execute_request, execute_local: una frontera CLI/GUI y artefactos por ejecución."),
-    ("gui", "FASE 8E - Interfaz gráfica Tkinter/ttk",
+    ("ui_theme", "FASE 8E - Sistema de diseño de la interfaz",
+     "configure_styles, surface, badge, rich_text: identidad visual sin dependencias nuevas."),
+    ("ui_charts", "FASE 8F - Gráficos calculados desde el RunResult",
+     "ScoreBarChart, CoverageBar: similitud léxica y cobertura del corpus reales."),
+    ("gui", "FASE 8G - Interfaz gráfica Tkinter/ttk",
      "App, launch: presentación sobre el servicio; sin red al abrir; clave en memoria o DPAPI."),
 ]
 

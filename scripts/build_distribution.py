@@ -48,8 +48,8 @@ TEST_FILES = (
 )
 COMPAT_MODULES = (
     "agents", "data_engine", "evaluation", "m01", "m02_evidence", "m03", "pipeline", "validation",
-    "request_adapter", "research_lines", "grounding_agent", "operation", "session_store", "run_service", "gui",
-    "local_explore", "__init__",
+    "request_adapter", "research_lines", "grounding_agent", "operation", "session_store", "run_service",
+    "ui_theme", "ui_charts", "gui", "local_explore", "__init__",
 )
 
 README = """# ThesisAgent AI — distribución del producto
@@ -85,7 +85,7 @@ Si `uv` no está disponible, usa `py -3.12 -m venv .venv` y `pip` del entorno. N
 - **Modo local (sin IA):** botón «Explorar antecedentes sin IA generativa» o CLI. Recupera documentos, estadísticas y limitaciones; no genera propuesta ni dictamen.
 - **Modo vivo (Gemini):** Configuración → confirma Free Tier sin facturación, acepta el envío a Google e ingresa tu clave en el campo enmascarado. No se piden RPM, TPM, margen ni autorización: los límites internos se gestionan solos. La configuración no sensible se conserva entre reinicios; la clave vive solo en memoria salvo que elijas recordarla con el almacén seguro de Windows. La primera ejecución sirve como comprobación; no hay ping adicional.
 - **Aclaraciones:** si el sistema pide datos, responde y pulsa «Complementar y reintentar»; es una nueva ejecución explícita, no una reanudación oculta.
-- **Resultados:** cada ejecución crea `results/runs/<id>/` con `run.json`, `report.md` y la traza. Puedes exportar el informe en Markdown y abrir la carpeta. Los resultados pueden contener tu consulta: no los publiques sin revisarlos.
+- **Resultados:** cada ejecución crea `results/runs/<id>/` con `run.json`, `report.md` y la traza. La ventana organiza el resultado en resumen con métricas reales, propuesta, evidencia con gráfico léxico, validación, interpretación, informe y actividad real del pipeline. Puedes exportar el informe en Markdown y abrir la carpeta. Los resultados pueden contener tu consulta: no los publiques sin revisarlos.
 
 ### CLI (misma frontera y mismos límites)
 

@@ -96,6 +96,14 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(session_store.SecureStoreUnavailable):
             session_store.save(config(), key=CANARY, remember_key=True, path=self.path)
 
+    @unittest.skipUnless(session_store.secure_store_available(), "DPAPI unavailable on this platform")
+    def test_dpapi_protects_and_recovers_a_real_key(self):
+        """Real Windows DPAPI roundtrip: the protected blob must not expose the key."""
+        token = "SYNTHETIC_DPAPI_PROOF_123"
+        protected = session_store.protect_key(token)
+        self.assertNotIn(token, protected)
+        self.assertEqual(session_store.unprotect_key(protected), token)
+
 
 if __name__ == "__main__":
     unittest.main()

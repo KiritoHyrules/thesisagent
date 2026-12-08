@@ -25,7 +25,8 @@ if str(ROOT) not in sys.path:
 MODULES = (
     "agents", "data_engine", "request_adapter", "research_lines", "validation",
     "evaluation", "m01", "m02_evidence", "grounding_agent", "pipeline", "m03",
-    "operation", "session_store", "local_explore", "run_service", "gui", "__init__",
+    "operation", "session_store", "local_explore", "run_service", "ui_theme", "ui_charts",
+    "gui", "__init__",
 )
 PRODUCT_TESTS = (
     "test_data_engine", "test_evaluation", "test_m01_frameworks", "test_m01_session",
