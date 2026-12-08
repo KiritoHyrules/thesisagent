@@ -6,15 +6,15 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-05 done → CF-06.1 (paquete técnico reproducible y guía)
-- Última microtarea verificada: CF-05.1–.8 (N01–N18, O13); G3 local
+- Tarjeta activa / microtarea: CF-06 done → CF-07.1 (G2, requiere autorización de Alex)
+- Última microtarea verificada: CF-06.1–.2 (D01–D05, O14)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-06.1 → D01, D02, D03, R14
-- Último comando y resultado real: modular `Ran 233 tests` OK; notebook local y desde ZIP limpio: 0 errores, 26 celdas de código, 15 figuras
-- Evidencia sanitizada (ruta y versión): `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (sha `5d93fa7e…`), bundle `9b24f892…`
-- Siguiente acción exacta: `foco.py show CF-06.1` y leer su parte
-- Bloqueo / acción humana / trabajo independiente habilitado: G3 Colab real y G2 requieren a Alex; revisión visual manual pendiente
-- G0/G1/G2/G3/G4: G0 PASS; G1 offline PASS; G3 local PASS / Colab PENDING; G2 y G4 PENDING
+- Contrato / IDs aplicables: CF-07.1 → O11 (demo viva); CF-07.2 → N12/O13 (Colab)
+- Último comando y resultado real: modular `Ran 241 tests` OK; monolito 192 OK; paquete limpio 108 OK y `uv pip check` compatible
+- Evidencia sanitizada (ruta y versión): `PC4/delivery/v16/` (ZIP app `9cd9d484…`, académico `4f72a25e…`)
+- Siguiente acción exacta: registrar bloqueo G2/G3 Colab y ejecutar CF-08.1 (G4) sin fusionar
+- Bloqueo / acción humana / trabajo independiente habilitado: G2 exige autorización de Alex y clave; G3 Colab exige Alex
+- G0/G1/G2/G3/G4: G0 PASS; G1 offline PASS; G2 BLOCKED (Alex); G3 local PASS / Colab PENDING; G4 candidato
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
 
@@ -184,6 +184,18 @@ Siguiente acción / responsable:
 - **Limitación:** no se ejecutó en Colab remoto (requiere a Alex); la revisión visual manual del notebook ejecutado no se realizó en esta sesión. No se afirma reproducción exacta en Colab hasta probarla.
 - **Siguiente acción:** CF-06.1.
 
+### CF-06.1–.2 — Paquete técnico, manifest y riesgos residuales (Done)
+- **Estado:** Done (D01–D05, O14). 2026-12-08.
+- **Paquete:** `C:\Users\alexa\Desktop\Ciclo 26-1\Analitica de Datos\PC4\delivery\v16\ThesisAgentAI` (52 archivos) con `main.py` monolítico de 9 480 líneas (SHA-256 `20bc30e360b23b276b0579ae71688a4b1ed688ae08e05586279bc8ddf74cf997`), `Iniciar_ThesisAgent.bat`, `ejecutar_consulta.ps1` (clave enmascarada, sin argv), README del estudiante, `requirements.txt` directo + `requirements-lock.txt`, config/data/evaluation/evidencias, pruebas de producto y adaptadores.
+- **Instalación limpia:** copia del paquete a un directorio temporal, `uv venv --python 3.12.16`, `uv pip install -r requirements.txt`, `uv pip check` → compatible, `import main` OK, `--version` 3.12.16. Smoke local desde CWD ajeno → artefactos en el paquete. Suite del paquete → `Ran 108 tests`, OK.
+- **ZIP:** `ThesisAgentAI_v16.zip` SHA-256 `9cd9d48452355e735e69a6d2868d05dda0959f24d062de4bd35ccf88730e0199` (232 443 bytes); soporte académico `Soporte_Academico_PC4_v16.zip` SHA-256 `4f72a25e0c6e99bbcdf42b23f703e68e8fa44691cfeca1c82c01708f3a3bb925`. Sin entradas duplicadas, absolutas, `..`, `.venv`, `.git`, holdout, ledger o caches.
+- **Manifest:** `MANIFEST.json` enumera 52 archivos con bytes y SHA-256 verificados tras extraer, sin auto-hashearse; incluye snapshot/release, corpus, generador y límites. `integration_manifest.json` enlaza notebook/bundle, criterios R15–R18/N17–N18 y limitaciones.
+- **Seguridad (D05):** escaneo por patrones de API keys/constantes asignadas → 0 coincidencias (no muestra contenido); canario sintético detectado en prueba; no se ejecutó auditoría de CVEs y no se declara libre de vulnerabilidades.
+- **Riesgos (O14):** `evidencias/RIESGOS_OP.md` cubre OP01–OP22 con estado, control/evidencia y riesgo residual; no afirma riesgo cero.
+- **Comando de prueba:** `tests.test_cf06_distribution` → 8 OK; suite modular `Ran 241 tests`, OK.
+- **Limitación:** la verificación de G2/G3 remoto y la revisión visual siguen pendientes de Alex; el paquete es candidato, no una entrega aceptada.
+- **Siguiente acción:** CF-07.1/CF-07.2 bloqueadas por Alex; CF-08.1 prepara el cierre candidato.
+
 ## Decisiones y desviaciones
 
 | ID | Fecha | Problema | Evidencia | Alternativas | Decisión y razón | Impacto en experimento/release | Aprobación si requerida |
@@ -233,7 +245,7 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 | G2 demo real GUI | PENDIENTE | — | Alex autoriza e introduce clave en GUI |
 | G3 notebook local | PASS | Notebook ejecutado localmente (0 errores) y desde ZIP limpio; 18 VIS | Revisión visual manual (Alex) |
 | G3 Colab remoto | PENDIENTE | — | Alex ejecuta si agente no puede acceder |
-| G4 paquete | PENDIENTE | — | confirmar recepción y envío |
+| G4 paquete | CANDIDATO | Paquete y ZIP con manifest, escaneo y riesgos | Alex valida recepción y gates pendientes |
 
 ## Rutas finales
 
