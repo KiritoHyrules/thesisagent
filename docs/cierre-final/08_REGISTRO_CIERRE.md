@@ -240,6 +240,7 @@ Siguiente acción / responsable:
 - **DPAPI real:** prueba de ida y vuelta ejecutada (no omitida) y reapertura persistida con clave protegida; `results/qa/ui/12_reapertura_persistida.png`.
 - **Evidencia visual:** 14 capturas reales en `results/qa/ui/` (inicio, configuración, procesamiento, antecedentes local, gráfico, resultado, propuesta, validación, actividad, actividad real offline, parcial, error, segunda investigación y reapertura).
 - **Regresión v1.7:** modular `Ran 276 tests` OK (1 skip); monolito `226 ran, 0 failures, 0 errors, 2 skipped`; paquete `Ran 110 tests` OK.
+- **G3 reconciliado (sin re-ejecución):** notebook de090bc2… y bundle 13dfd6da… sin cambios; módulos analíticos byte-idénticos al repo (agents, data_engine, evaluation, grounding_agent, local_explore, m02_evidence, m03, request_adapter, research_lines, validation). Solo difieren m01/operation (transporte/admisión) y pipeline (observador de traza aditivo, diff de 6 líneas). La corrida Colab de 26 celdas, 16 figuras y 4/4 pruebas offline sigue aplicando; no se repitió.
 
 ## Verificaciones offline de aceptación (8-dic-2026)
 

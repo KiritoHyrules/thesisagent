@@ -142,4 +142,5 @@ esults/qa/ui/ (inicio, configuración, procesamiento, antecedentes local, gráfi
 - **O10/UX:** acción principal única («Analizar mi idea»), secundaria clara, contexto opcional plegado, estados de error con recuperación, sin códigos internos ni RPM/TPM/margen en la UI principal, y exportación del resultado visible.
 - **Seguridad de clave:** prueba real de ida y vuelta DPAPI (no omitida) y reapertura con clave protegida; la clave nunca se escribe en texto plano.
 - **Analítica:** las barras y la cobertura se calculan desde el EvidencePack del run visible y se rotulan como similitud TF-IDF, no probabilidad ni calidad; la actividad usa eventos reales del pipeline.
+- **G3 reconciliado:** notebook de090bc2… y bundle 13dfd6da… sin cambios; los módulos analíticos del bundle son byte-idénticos al repo y solo difieren transporte/admisión y un observador de traza aditivo. La corrida Colab (26 celdas, 16 figuras, 4/4 pruebas) se conserva sin repetirla.
 - **Límite:** G2 vivo, G3 Colab remoto reconciliado y la revisión visual humana final siguen pendientes; G4 no se declara aceptado.

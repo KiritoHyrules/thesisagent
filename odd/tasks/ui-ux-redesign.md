@@ -17,14 +17,14 @@ Objetivo: transformar la app Tkinter/ttk en un producto académico con identidad
 
 ## Tasks
 
-- [ ] T1. Feature doc y decisión de toolkit (`ui_theme.py`, `ui_charts.py`).
-- [ ] T2. Sistema de diseño: paleta, tipografía, botones, campos, tabs, tablas, badges, tarjetas, scroll.
-- [ ] T3. Shell: header, sidebar de consulta, workspace, estados vacío/en curso/error.
-- [ ] T4. Resultados: resumen con métricas y corpus, propuesta estructurada, antecedentes con gráfico real, validación, actividad real, informe.
-- [ ] T5. Configuración rediseñada, DPAPI real y continuidad entre investigaciones.
-- [ ] T6. Pruebas offline nuevas/actualizadas (estructura, gráfico real, estados, export).
-- [ ] T7. Verificación visual real con `scripts/ui_review.py` (capturas) e inspección.
-- [ ] T8. Rebuild monolito/distribución, regresiones, manifiestos/hashes, docs 03/05/08, push y comentario PR #32.
+- [x] T1. Feature doc y decisión de toolkit (`ui_theme.py`, `ui_charts.py`).
+- [x] T2. Sistema de diseño: paleta, tipografía, botones, campos, tabs, tablas, badges, tarjetas, scroll.
+- [x] T3. Shell: header, sidebar de consulta, workspace, estados vacío/en curso/error.
+- [x] T4. Resultados: resumen con métricas y corpus, propuesta estructurada, antecedentes con gráfico real, validación, actividad real, informe.
+- [x] T5. Configuración rediseñada, DPAPI real y continuidad entre investigaciones.
+- [x] T6. Pruebas offline nuevas/actualizadas (estructura, gráfico real, estados, export).
+- [x] T7. Verificación visual real con `scripts/ui_review.py` (capturas) e inspección.
+- [x] T8. Rebuild monolito/distribución, regresiones, manifiestos/hashes, docs 03/05/08, push y comentario PR #32.
 
 ## Log
 
@@ -32,3 +32,4 @@ Objetivo: transformar la app Tkinter/ttk en un producto académico con identidad
 - L2 (2026-12-08): push checkpoint `24d322b` y comentario de ingeniería en PR #32.
 - L3: Toolkit elegido: **ttk/clam + sistema propio** (cero dependencias nuevas, offline, reproducible, control total). Descartado PySide6/Qt (~100+ MB, empaquetado y esfuerzo desproporcionados), wxPython (dependencia nativa pesada), web/Electron (rompe launcher y offline). `ttkbootstrap` evaluado como tema; se prefiere control propio para no añadir dependencia de terceros al ZIP reproducible.
 - L4: Implementación del sistema de diseño, shell, resultados y gráficos; pendiente verificación visual.
+- L5 (2026-12-08): implementado y verificado. `src/ui_theme.py` + `src/ui_charts.py` sin dependencias nuevas; shell con sidebar/workspace; pestañas Resumen/Propuesta/Evidencia/Validación/Lectura/Informe/Actividad; gráfico léxico y cobertura desde el run visible; DPAPI real; 14 capturas en `results/qa/ui/`; modular 276 OK, monolito 226 OK, paquete 110 OK; distribución desde `845d213` (app `07e0d738…`, académico `1a34a8c3…`, manifiesto 58). G3 reconciliado sin re-ejecución; G2/G4 pendientes.
