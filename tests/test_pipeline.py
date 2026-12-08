@@ -11,7 +11,13 @@ from unittest.mock import patch
 from src import evaluation as ev
 from src.m01 import CloseReason, SessionResult
 from src.m03 import run_with_budget
-from src.pipeline import M02_ALL_ROLES, M02_FUNCTIONAL_ROLES, run_pipeline
+from src.pipeline import (
+    M02_ALL_ROLES,
+    M02_FUNCTIONAL_ROLES,
+    _corrective_brief,
+    _generate_report,
+    run_pipeline,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_TRACE_KEYS = frozenset(
@@ -838,8 +844,10 @@ class PipelineTests(unittest.TestCase):
                 result, messages, events, _, _ = self._run_semantic_audit_flow(response, max_calls=calls)
                 self.assertEqual(result["status"], "PARTIAL")
                 self.assertEqual(result["validation"]["status"], "REVISE")
-                self.assertEqual([f["code"] for f in result["validation"]["findings"]],
-                                 ["SEMANTIC_AUDIT_UNAVAILABLE"])
+                codes = [f["code"] for f in result["validation"]["findings"]]
+                self.assertIn("SEMANTIC_AUDIT_UNAVAILABLE", codes)
+                self.assertTrue(all(code in {"SEMANTIC_AUDIT_UNAVAILABLE", "EVIDENCE_CONTENT_MISSING"}
+                                    for code in codes))
                 self.assertEqual(len(messages), calls)
                 self.assertEqual(result["metrics"]["llm_calls"], calls)
                 self.assertEqual(result["metrics"]["sessions"], 2)
@@ -947,6 +955,28 @@ class PipelineTests(unittest.TestCase):
             )
             self.assertEqual(len(blind_items), 1)
             self.assertEqual(key_map[blind_items[0]["blind_id"]]["system"], "B")
+
+
+class G2RegressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = json.loads(
+            (ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json").read_text(encoding="utf-8")
+        )
+
+    def test_corrective_brief_transfers_every_action(self):
+        brief = _corrective_brief(self.data["validation_initial"]["findings"])
+        self.assertIn("[CRITICAL] DATA_AVAILABILITY_RISK", brief)
+        self.assertIn("contingency plan", brief)
+        self.assertIn("Acción:", brief)
+
+    def test_report_renders_plan_table_and_references(self):
+        report = _generate_report(self.data)
+        self.assertIn("### Cronograma", report)
+        self.assertIn("| Actividad | Inicio (sem) | Fin (sem) |", report)
+        self.assertIn("Referencias del corpus", report)
+        self.assertNotIn("Cronograma: [{", report)
+        self.assertIn("ningún documento recuperado tiene resumen", report)
 
 
 if __name__ == "__main__":

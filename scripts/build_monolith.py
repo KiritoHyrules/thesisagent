@@ -33,6 +33,8 @@ MODULES = [
      "build_request: valida tipos, límites y restricciones antes de cualquier transporte."),
     ("research_lines", "FASE 2C - Inventario preliminar de líneas FIIS",
      "load_research_lines: contexto preliminar validado, nunca citable como documento."),
+    ("constraints", "FASE 2D - Normalización determinista de restricciones",
+     "apply_constraints, extract_declared: formulario + texto explícito, sin inventar valores."),
     ("validation", "FASE 3 - Validación determinista (V01)",
      "validate_proposal, grounding_hints, merge_llm_review: hallazgos y grounding por reglas."),
     ("evaluation", "FASE 4 - Presupuesto, evaluación y métricas (V02/V03)",

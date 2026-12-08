@@ -81,7 +81,7 @@ class ScoreBarChart(tk.Canvas):
             self.create_rectangle(left, bar_y, left + max(usable * score, 2), bar_y + 9,
                                   fill=BAR_COLORS[min(index, len(BAR_COLORS) - 1)], outline="")
             value = doc.get("score")
-            shown = "—" if value is None else f"{score:.2f}"
+            shown = "—" if value is None else f"{score:.3f}"
             self.create_text(left + usable + 8, bar_y + 4, anchor="w", text=shown,
                              font=FONT_SMALL_BOLD, fill=UI_TEXT_MUTED)
 

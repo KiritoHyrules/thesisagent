@@ -266,6 +266,24 @@ def _get_engine(config: dict):
     return DataEngine(str(corpus_path))
 
 
+def _corrective_brief(findings) -> str:
+    """Deterministic, human-readable transfer of every finding (code + action)."""
+    lines = []
+    for finding in findings or []:
+        if not isinstance(finding, dict):
+            continue
+        lines.append(
+            "- [{severity}] {code} ({field}): {message} Acción: {action}".format(
+                severity=finding.get("severity") or "INFO",
+                code=finding.get("code") or "UNKNOWN",
+                field=finding.get("field") or "general",
+                message=(finding.get("message") or "").strip(),
+                action=(finding.get("action") or "").strip() or "sin acción declarada",
+            )
+        )
+    return "\n".join(lines)
+
+
 def _dialogue_succeeded(session, diagnostic) -> bool:
     """Return True only when a bilateral session completed at least one pair cleanly."""
     if session is None or diagnostic is not None:
@@ -744,15 +762,23 @@ def _generate_report(run_result):
     validation = run_result.get("validation") or {}
     draft = run_result.get("draft") or {}
     selected = (draft.get("selected") or {}) if isinstance(draft, dict) and isinstance(draft.get("selected"), dict) else {}
+    docs = [d for d in (evidence.get("documents") or []) if isinstance(d, dict)]
     docs_by_id = {
         d["document_id"].strip(): d
-        for d in (evidence.get("documents") or [])
-        if isinstance(d, dict) and isinstance(d.get("document_id"), str) and d["document_id"].strip()
+        for d in docs
+        if isinstance(d.get("document_id"), str) and d["document_id"].strip()
     }
-    verified_refs = [
-        ref_id
-        for ref_id in (selected.get("reference_ids") or [])
-        if isinstance(ref_id, str) and ref_id.strip() in docs_by_id
+    content = (evidence.get("statistics") or {}).get("content") or {}
+    total_docs = content.get("documents", len(docs))
+    with_abstract = content.get("with_abstract")
+    if with_abstract is None:
+        with_abstract = sum(
+            1 for d in docs
+            if (isinstance(d.get("abstract"), str) and d["abstract"].strip())
+            or d.get("abstract_available") is True
+        )
+    reference_ids = [
+        ref_id for ref_id in (selected.get("reference_ids") or []) if isinstance(ref_id, str) and ref_id.strip()
     ]
 
     lines = [
@@ -766,27 +792,109 @@ def _generate_report(run_result):
         "## Tarea",
         f"- Interés: {task.get('research_interest')}",
         f"- Alcance: {task.get('scope')}",
+        f"- Restricciones: meses={((task.get('constraints') or {}).get('months'))}, "
+        f"presupuesto={((task.get('constraints') or {}).get('budget'))}, "
+        f"acceso={((task.get('constraints') or {}).get('data_access'))}",
         "",
         "## Evidencia",
-        f"- Documentos recuperados: {len(evidence.get('documents') or [])}",
+        f"- Documentos recuperados: {total_docs}",
+        f"- Con resumen inspeccionable: {with_abstract} de {total_docs}",
         f"- Versión corpus: {evidence.get('corpus_version')}",
-        "",
     ]
+    if total_docs and with_abstract == 0:
+        lines.append(
+            "- Aviso: ningún documento recuperado tiene resumen disponible; la propuesta se apoya "
+            "en coincidencia léxica de título/palabras clave, no en contenido inspeccionado."
+        )
+    lines.append("")
+
     if selected:
         lines.extend(
             [
                 "## Propuesta seleccionada",
-                f"- Título: {selected.get('title')}",
-                f"- Pregunta: {selected.get('question')}",
-                f"- Objetivo: {selected.get('objective')}",
-                f"- Metodología: {selected.get('methodology')}",
-                f"- Datos requeridos: {selected.get('data_requirements')}",
-                f"- Métricas: {selected.get('evaluation_metrics')}",
-                f"- Cronograma: {selected.get('plan')}",
-                f"- Referencias verificadas: {verified_refs}",
                 "",
+                "### Título",
+                str(selected.get("title") or "—"),
+                "",
+                "### Pregunta",
+                str(selected.get("question") or "—"),
+                "",
+                "### Objetivo",
+                str(selected.get("objective") or "—"),
+                "",
+                "### Metodología",
+                str(selected.get("methodology") or "—"),
+                "",
+                "### Datos requeridos",
+                str(selected.get("data_requirements") or "—"),
+                "",
+                "### Métricas de evaluación",
             ]
         )
+        metrics = selected.get("evaluation_metrics") or []
+        if isinstance(metrics, (list, tuple)):
+            lines.extend(f"- {metric}" for metric in metrics)
+        else:
+            lines.append(f"- {metrics}")
+        lines.extend(["", "### Cronograma"])
+        plan = selected.get("plan")
+        if isinstance(plan, list) and plan:
+            lines.extend(["| Actividad | Inicio (sem) | Fin (sem) |", "|---|---|---|"])
+            for item in plan:
+                if isinstance(item, dict):
+                    lines.append(
+                        f"| {item.get('activity') or '—'} | {item.get('start_week') if item.get('start_week') is not None else '—'} "
+                        f"| {item.get('end_week') if item.get('end_week') is not None else '—'} |"
+                    )
+        else:
+            lines.append("- Sin cronograma declarado.")
+        lines.extend(["", "### Referencias del corpus (sin verificación científica)"])
+        if reference_ids:
+            lines.extend(["| ID | Título | Autores | Año | Enlace | Contenido |", "|---|---|---|---|---|---|"])
+            for ref_id in reference_ids:
+                doc = docs_by_id.get(ref_id)
+                if not doc:
+                    lines.append(f"| {ref_id} | no encontrado en el EvidencePack | — | — | — | — |")
+                    continue
+                has_content = bool(
+                    (isinstance(doc.get("abstract"), str) and doc.get("abstract").strip())
+                    or doc.get("abstract_available") is True
+                )
+                lines.append(
+                    f"| {ref_id} | {doc.get('title') or '—'} | {doc.get('authors') or '—'} | "
+                    f"{doc.get('year') if doc.get('year') is not None else '—'} | {doc.get('url') or '—'} | "
+                    f"{'sí' if has_content else 'no'} |"
+                )
+        else:
+            lines.append("- Sin referencias declaradas.")
+        lines.extend(["", "### Alternativas"])
+        alternatives = draft.get("alternatives") or []
+        if alternatives:
+            for alt in alternatives:
+                if not isinstance(alt, dict):
+                    continue
+                lines.append(f"- {alt.get('title') or 'Alternativa sin título'}")
+                lines.append(f"  - Razón: {alt.get('rationale') or '—'}")
+                lines.append(f"  - Supuestos: {alt.get('assumptions') or 'no declarados'}")
+                lines.append(f"  - Limitaciones: {alt.get('limitations') or 'no declaradas'}")
+        else:
+            lines.append("- Sin alternativas declaradas.")
+        lines.extend(["", "### Supuestos y limitaciones de la propuesta"])
+        assumptions = selected.get("assumptions")
+        if assumptions:
+            if isinstance(assumptions, (list, tuple)):
+                lines.extend(f"- Supuesto: {item}" for item in assumptions)
+            else:
+                lines.append(f"- Supuesto: {assumptions}")
+        proposal_limits = selected.get("limitations")
+        if proposal_limits:
+            if isinstance(proposal_limits, (list, tuple)):
+                lines.extend(f"- Limitación: {item}" for item in proposal_limits)
+            else:
+                lines.append(f"- Limitación: {proposal_limits}")
+        if not assumptions and not proposal_limits:
+            lines.append("- No declarados.")
+        lines.append("")
     else:
         lines.extend(
             [
@@ -796,26 +904,22 @@ def _generate_report(run_result):
             ]
         )
 
-    lines.extend(
-        [
-            "## Validación",
-            f"- Estado: {validation.get('status')}",
-        ]
-    )
+    lines.extend(["## Validación", f"- Estado: {validation.get('status')}"])
     findings = validation.get("findings") or []
     lines.append(f"- Hallazgos: {len(findings)}")
-    for f in findings:
-        if isinstance(f, dict):
-            lines.append(f"  - [{f.get('severity')}] {f.get('code')} ({f.get('field')})")
+    for finding in findings:
+        if not isinstance(finding, dict):
+            continue
+        lines.append(
+            f"- [{finding.get('severity')}] {finding.get('code')} ({finding.get('field')}): "
+            f"{finding.get('message') or '—'}"
+        )
+        if finding.get("action"):
+            lines.append(f"  - Acción: {finding.get('action')}")
     lines.append("")
     integrity = run_result.get("integrity") or {}
     if integrity:
-        lines.extend(
-            [
-                "## Control de integridad final",
-                f"- Estado: {integrity.get('status')}",
-            ]
-        )
+        lines.extend(["## Control de integridad final", f"- Estado: {integrity.get('status')}"])
         if integrity.get("unauthorized_ids"):
             lines.append(f"- Citas no autorizadas detectadas: {integrity.get('unauthorized_ids')}")
         if integrity.get("status") == "integrity_unavailable":
@@ -824,8 +928,8 @@ def _generate_report(run_result):
             lines.append("- El documento generado no fue aprobado; no se publica como propuesta validada.")
         lines.append("")
     lines.append("## Limitaciones")
-    for lim in (run_result.get("limitations") or []):
-        lines.append(f"- {lim}")
+    for limitation in (run_result.get("limitations") or []):
+        lines.append(f"- {limitation}")
     return "\n".join(lines)
 
 
@@ -1198,11 +1302,13 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 sessions_executed += 1
                 previous_draft = _sanitized_draft_snapshot(draft)
                 corr_hints = _grounding(task, findings)
+                corr_brief = _corrective_brief(findings)
                 corr_evidence = {
                     **evidence,
                     "grounding_hints": corr_hints,
                     "previous_draft": previous_draft,
                     "previous_findings": list(findings),
+                    "corrective_brief": corr_brief,
                 }
                 evidence["grounding_hints"] = corr_hints
                 _emit_trace(
@@ -1211,11 +1317,18 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     sender="grounding",
                     receiver="coordinator",
                     event_type="grounding.corrective",
-                    summary=f"Corrective grounding: {len(corr_hints)} hint(s) for {len(findings)} finding(s)",
+                    summary=(
+                        f"Corrective grounding: {len(corr_hints)} hint(s); "
+                        f"{len(findings)} finding(s) transferred to S2 with actions"
+                    ),
                     status="completed",
                     extra={
                         "rule_ids": [h.get("rule_id") for h in corr_hints if isinstance(h, dict)],
                         "finding_codes": [f.get("code") for f in findings if isinstance(f, dict)],
+                        "transferred_actions": [
+                            f.get("action") for f in findings if isinstance(f, dict)
+                        ],
+                        "corrective_brief": corr_brief,
                     },
                 )
                 corr_max_pairs = min(1, int(config.get("corrective_max_pairs", 1)))
@@ -1380,6 +1493,20 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             )
     if validation.get("status") not in (None, "PASS"):
         limitations.append(f"Validación: {validation.get('status')}")
+    content_stats = (evidence.get("statistics") or {}).get("content") or {}
+    if isinstance(content_stats.get("documents"), int) and content_stats["documents"]:
+        total = content_stats["documents"]
+        with_abstract = content_stats.get("with_abstract")
+        if with_abstract == 0:
+            limitations.append(
+                f"Evidencia: 0 de {total} documentos recuperados tienen resumen; no se inspeccionó "
+                "su contenido y las referencias no equivalen a verificación científica."
+            )
+        elif isinstance(with_abstract, int) and with_abstract < total:
+            limitations.append(
+                f"Evidencia: solo {with_abstract} de {total} documentos recuperados tienen resumen; "
+                "el resto se conoce por título/palabras clave."
+            )
     if status == "SUCCESS":
         sel_lims = (draft.get("selected") or {}).get("limitations") if isinstance(draft, dict) else None
         if isinstance(sel_lims, list):

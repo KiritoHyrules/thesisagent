@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from src.constraints import extract_declared
+
 RULE_KEYS = ("rule_id", "condition", "guidance", "source_url", "source_note", "kind")
 VALID_RULE_KINDS = frozenset({"design_policy", "methodological", "institutional"})
 VALID_SEVERITIES = frozenset({"CRITICAL", "WARNING", "INFO"})
@@ -457,6 +459,7 @@ def _make_finding(
         "reference_ids": list(reference_ids or []),
         "rule_ids": resolved_rules,
         "action": action,
+        "source": "deterministic",
     }
 
 
@@ -514,6 +517,19 @@ def _extract_task_constraints(task: dict | None) -> dict[str, Any]:
     )
     no_ml_flag = constraints_dict.get("no_ml", task.get("no_ml"))
 
+    # Fallback to explicit language only when the structured field is missing.
+    declared = extract_declared(_flatten_text(task.get("scope")))
+    if months is None:
+        months = declared["months"]
+    if budget_val is None:
+        budget_val = declared["budget"]
+    if hardware_val is None:
+        hardware_val = declared["hardware"]
+    if data_access_val is None:
+        data_access_val = declared["data_access"]
+    if not data_constraints_val:
+        data_constraints_val = declared["data_constraints"]
+
     constraint_text = " ".join(
         part
         for part in (
@@ -523,6 +539,7 @@ def _extract_task_constraints(task: dict | None) -> dict[str, Any]:
             _flatten_text(data_access_val),
             _flatten_text(data_constraints_val),
             _flatten_text(task.get("query")),
+            _flatten_text(task.get("retrieval_query")),
             _flatten_text(task.get("scope")),
             _flatten_text(task.get("research_interest")),
         )
@@ -608,6 +625,32 @@ def _index_evidence_documents(evidence: dict | None) -> tuple[dict[str, dict], b
     if evidence.get("coverage_sufficient") is False:
         return by_id, False
     return by_id, True
+
+
+def _evidence_content(evidence: dict | None) -> tuple[int, int, bool]:
+    """Return (documents, documents with content, explicit_contract).
+
+    Only the new EvidencePack declares ``statistics.content``; synthetic legacy
+    fixtures without it are not reclassified.
+    """
+    if not isinstance(evidence, dict):
+        return 0, 0, False
+    stats = evidence.get("statistics") or {}
+    declared = stats.get("content") if isinstance(stats, dict) else None
+    if isinstance(declared, dict) and isinstance(declared.get("documents"), int):
+        total = declared["documents"]
+        with_content = declared.get("with_abstract")
+        if not isinstance(with_content, int):
+            with_content = 0
+        return total, with_content, True
+    docs = [doc for doc in (evidence.get("documents") or []) if isinstance(doc, dict)]
+    total = len(docs)
+    with_content = 0
+    for doc in docs:
+        abstract = doc.get("abstract")
+        if (isinstance(abstract, str) and abstract.strip()) or doc.get("abstract_available") is True:
+            with_content += 1
+    return total, with_content, False
 
 
 def _validate_reference_ids(
@@ -721,6 +764,59 @@ def validate_proposal(
     constraints = _extract_task_constraints(task)
     docs_by_id, evidence_non_empty = _index_evidence_documents(evidence)
     findings: list[dict] = []
+
+    for conflict in (task or {}).get("constraint_conflicts") or []:
+        if not isinstance(conflict, dict):
+            continue
+        field = str(conflict.get("field") or "constraints")
+        findings.append(
+            _make_finding(
+                code="CONSTRAINT_CONFLICT",
+                severity="WARNING",
+                field=f"constraints.{field}",
+                message=(
+                    f"El formulario y el texto declaran valores distintos para {field}: "
+                    f"formulario={conflict.get('form')!r}, texto={conflict.get('text')!r}. "
+                    "Se usó el valor declarado en el formulario."
+                ),
+                action="Confirmar el valor correcto antes de continuar; no se ocultó el conflicto.",
+                available_rule_ids=available_rules,
+            )
+        )
+
+    total_docs, docs_with_content, content_explicit = _evidence_content(evidence)
+    if content_explicit and total_docs and docs_with_content == 0:
+        findings.append(
+            _make_finding(
+                code="EVIDENCE_CONTENT_MISSING",
+                severity="WARNING",
+                field="evidence.documents",
+                message=(
+                    f"Ninguno de los {total_docs} documentos recuperados tiene resumen disponible: "
+                    "la propuesta se apoya en coincidencia léxica de título/palabras clave, no en "
+                    "contenido inspeccionado."
+                ),
+                action=(
+                    "Verificar el contenido de las fuentes antes de atribuir métodos o conclusiones; "
+                    "condicionar la propuesta y mantener REVISE/PARTIAL si no se confirma."
+                ),
+                available_rule_ids=available_rules,
+            )
+        )
+    elif content_explicit and total_docs and docs_with_content < total_docs:
+        findings.append(
+            _make_finding(
+                code="EVIDENCE_CONTENT_PARTIAL",
+                severity="WARNING",
+                field="evidence.documents",
+                message=(
+                    f"Solo {docs_with_content} de {total_docs} documentos recuperados tienen resumen; "
+                    "el resto se conoce únicamente por título/palabras clave."
+                ),
+                action="No atribuir métodos o conclusiones a documentos sin contenido inspeccionado.",
+                available_rule_ids=available_rules,
+            )
+        )
 
     if not evidence_non_empty:
         findings.append(
@@ -1300,6 +1396,8 @@ def merge_llm_review(
         if isinstance(raw_det_findings, list)
         else []
     )
+    for finding in det_findings:
+        finding.setdefault("source", "deterministic")
 
     det_critical_code_fields: set[tuple[str, str]] = set()
     seen_keys: set[tuple[str, str, str]] = set()
@@ -1356,6 +1454,7 @@ def merge_llm_review(
                         "reference_ids": _sanitize_str_list(raw.get("reference_ids")),
                         "rule_ids": _sanitize_str_list(raw.get("rule_ids")),
                         "action": action_s,
+                        "source": "semantic",
                     }
                 )
 

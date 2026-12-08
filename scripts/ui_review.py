@@ -179,6 +179,10 @@ def main() -> int:
     shots = []
 
     def shot(name: str) -> None:
+        try:
+            root.attributes("-topmost", True)
+        except tk.TclError:
+            pass
         root.lift()
         root.focus_force()
         root.update()
@@ -197,11 +201,16 @@ def main() -> int:
     app._config_window()
     for child in root.winfo_children():
         if isinstance(child, tk.Toplevel):
+            try:
+                root.attributes("-topmost", False)
+            except tk.TclError:
+                pass
             child.geometry("620x660+120+60")
             child.lift()
             child.focus_force()
             try:
                 child.attributes("-alpha", 1.0)
+                child.attributes("-topmost", True)
             except tk.TclError:
                 pass
             child.wait_visibility()
@@ -211,7 +220,11 @@ def main() -> int:
             if _grab(child, dialog):
                 shots.append(str(dialog.relative_to(ROOT)))
             child.destroy()
-            root.lift()
+            try:
+                root.attributes("-topmost", True)
+                root.lift()
+            except tk.TclError:
+                pass
             break
     root.update()
 
@@ -250,6 +263,73 @@ def main() -> int:
     app.result_notebook.select(6)
     shot("08b_actividad_real")
 
+    # real G2 v1.7 run as a labeled presentation fixture, with v1.8 normalization in memory
+    import json
+
+    from src.constraints import apply_constraints
+    from src.pipeline import _generate_report
+    from src.validation import merge_llm_review, validate_proposal
+
+    real = json.loads((ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json").read_text(encoding="utf-8"))
+    real_query = ((real.get("evidence") or {}).get("statistics") or {}).get("topic", {}).get("query", "")
+    real["task"] = apply_constraints(dict(real.get("task") or {}), {"query": real_query})
+    real_evidence = dict(real.get("evidence") or {})
+    from src.data_engine import DataEngine
+
+    corpus_engine = DataEngine(str(ROOT / "data" / "documents.csv"))
+    real_docs = []
+    for doc in (real_evidence.get("documents") or []):
+        if not isinstance(doc, dict):
+            continue
+        record = corpus_engine.get_document(doc.get("document_id")) or {}
+        real_docs.append({
+            **doc,
+            "authors": record.get("authors") or None,
+            "document_type": record.get("document_type") or None,
+            "source": record.get("source") or None,
+            "topic": record.get("topic") or None,
+            "abstract_available": bool((record.get("abstract") or "").strip()),
+        })
+    real_with_abstract = sum(1 for doc in real_docs if doc.get("abstract_available") is True)
+    real_stats = dict(real_evidence.get("statistics") or {})
+    real_stats["content"] = {
+        "documents": len(real_docs),
+        "with_abstract": real_with_abstract,
+        "without_abstract": len(real_docs) - real_with_abstract,
+        "content_coverage": (real_with_abstract / len(real_docs)) if real_docs else 0.0,
+    }
+    real_evidence["documents"] = real_docs
+    real_evidence["statistics"] = real_stats
+    real["evidence"] = real_evidence
+    deterministic = validate_proposal(real.get("draft") or {}, real["task"], real_evidence, [])
+    real["validation"] = merge_llm_review(
+        deterministic, {"findings": (real.get("validation") or {}).get("findings") or []}
+    )
+    real["report"] = _generate_report(real)
+    real["label"] = (
+        "Fixture de presentación: run real G2 v1.7 (PARTIAL/REVISE). "
+        "La normalización de restricciones y la validación v1.8 se aplicaron solo para esta captura; "
+        "el run original no se modificó."
+    )
+    trace_file = ROOT / "tests" / "fixtures" / "g2_run_v17" / f"trace_{real['run_id']}.jsonl"
+    app._activity_events = [
+        json.loads(line) for line in trace_file.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    app._render(real)
+    app._show_state("results")
+    app.result_notebook.select(0)
+    shot("13_g2_real_resumen")
+    app.result_notebook.select(1)
+    shot("14_g2_real_propuesta")
+    app.result_notebook.select(2)
+    shot("15_g2_real_evidencia")
+    app.result_notebook.select(3)
+    shot("16_g2_real_validacion")
+    app.result_notebook.select(5)
+    shot("17_g2_real_informe")
+    app.result_notebook.select(6)
+    shot("18_g2_real_actividad")
+
     app._activity_events = []
     app._render(_clarification_fixture())
     app._show_state("results")
@@ -280,6 +360,10 @@ def main() -> int:
         )
     root2 = tk.Tk()
     app2 = gui.App(root2, results_root=Path(tmp.name) / "runs2", session_path=session_file)
+    try:
+        root2.attributes("-topmost", True)
+    except tk.TclError:
+        pass
     root2.lift()
     root2.focus_force()
     root2.update()

@@ -437,6 +437,68 @@ class WidgetTests(unittest.TestCase):
         self.assertTrue(app.style.lookup("Primary.TButton", "background"))
         self.assertTrue(app.style.lookup("TNotebook.Tab", "padding"))
 
+    def test_real_g2_run_renders_proposal_focused_summary(self):
+        import json
+
+        data = json.loads(
+            (ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json").read_text(encoding="utf-8")
+        )
+        app = self.make_app()
+        app._render(data)
+        self.assertIn("Predicción de deserción", app.summary_proposal_title.cget("text"))
+        self.assertIn("Requiere ajustes", app.summary_viability.cget("text"))
+        self.assertIn("Los datos públicos", app.risks_text.get("1.0", "end"))
+        self.assertIn("Acción:", app.risks_text.get("1.0", "end"))
+        self.assertIn("0 con resumen inspeccionable", app.evidence_summary.cget("text"))
+        self.assertTrue(app.retry_button.instate(["!disabled"]))
+
+    def test_real_g2_run_plan_references_and_alternatives(self):
+        import json
+
+        data = json.loads(
+            (ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json").read_text(encoding="utf-8")
+        )
+        app = self.make_app()
+        app._render(data)
+        plan_rows = app.plan_tree.get_children()
+        self.assertEqual(len(plan_rows), 4)
+        self.assertIn("Recolección", app.plan_tree.item(plan_rows[0], "values")[0])
+        ref_rows = app.references_tree.get_children()
+        self.assertEqual(len(ref_rows), 2)
+        self.assertEqual(app.references_tree.item(ref_rows[0], "values")[5], "no")
+        self.assertEqual(len(app.alternatives_holder.winfo_children()), 2)
+        self.assertIn("Pregunta:", app.proposal_text.get("1.0", "end"))
+
+    def test_real_g2_run_validation_is_spanish_and_markdown_is_rendered(self):
+        import json
+
+        data = json.loads(
+            (ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json").read_text(encoding="utf-8")
+        )
+        app = self.make_app()
+        app._render(data)
+        body = app.validation_text.get("1.0", "end")
+        self.assertIn("Los datos públicos", body)
+        self.assertIn("Auditoría semántica generativa", body)
+        report = app.report_text.get("1.0", "end")
+        self.assertIn("Cronograma", report)
+        self.assertNotIn("###", report)
+        self.assertNotIn("| Actividad |", report)
+
+    def test_evidence_scores_are_visually_shorter_but_not_rounded_in_json(self):
+        import json
+
+        data = json.loads(
+            (ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json").read_text(encoding="utf-8")
+        )
+        app = self.make_app()
+        app._render(data)
+        row = app.evidence_tree.get_children()[0]
+        shown = app.evidence_tree.item(row, "values")[3]
+        self.assertEqual(shown, "0.285")
+        raw = data["evidence"]["documents"][0]["score"]
+        self.assertNotEqual(str(raw), shown)
+
 
 if __name__ == "__main__":
     unittest.main()

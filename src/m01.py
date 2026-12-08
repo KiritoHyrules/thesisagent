@@ -15,6 +15,7 @@ from src.agents import (
     SessionResult,
     run_bilateral,
 )
+from src.constraints import apply_constraints
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 _ATTEMPT_TIMEOUT_SECONDS = 25
@@ -620,12 +621,8 @@ def specify_task(request, *, config, client):
     task.update(
         request_id=request["request_id"],
         retrieval_query=request["query"],
-        constraints={
-            key: request.get(key)
-            for key in ("months", "data_constraints", "budget", "hardware", "data_access")
-        },
     )
-    return task, budget
+    return apply_constraints(task, request), budget
 
 
 _AUTHORIZED_TOOLS = frozenset({"retrieve", "get_document", "topic_stats", "corpus_stats"})

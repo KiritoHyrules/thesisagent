@@ -88,7 +88,103 @@ REASON_LABELS = {
     "report_integrity_failed": "El control final no aprobó el informe; revisa las limitaciones.",
     "report_integrity_unavailable": "No se pudo verificar el informe; revisa las limitaciones.",
     "local_exploration": LOCAL_LABEL,
+    "validation_revise": "La validación encontró riesgos que requieren ajustes.",
+    "validation_insufficient": "La evidencia no alcanza para sostener la propuesta.",
+    "insufficient_evidence_and_no_draft": "No hay evidencia suficiente ni propuesta completa.",
 }
+FINDING_ES = {
+    "DATA_AVAILABILITY_RISK": (
+        "Los datos públicos podrían no contener las variables necesarias.",
+        "Verificar disponibilidad y granularidad antes de modelar; definir una contingencia concreta.",
+    ),
+    "METHOD_ALIGNMENT_WARNING": (
+        "La metodología se apoya en un dominio distinto.",
+        "Justificar la adaptación y mapear las variables del dominio de origen al académico.",
+    ),
+    "METHODOLOGICAL_TRANSFER_GAP": (
+        "La transferencia metodológica no está detallada.",
+        "Definir transformaciones, supuestos y límites de la adaptación.",
+    ),
+    "TIMELINE_FEASIBILITY": (
+        "El cronograma es optimista frente a la incertidumbre.",
+        "Añadir holgura y hitos de verificación de datos.",
+    ),
+    "CONTINGENCY_VAGUENESS": (
+        "El plan de contingencia es genérico.",
+        "Definir criterios y umbrales para cambiar de estrategia.",
+    ),
+    "REFERENCE_CONSISTENCY_INFO": (
+        "Una referencia no coincide del todo con el enfoque propuesto.",
+        "Aclarar su uso conceptual o sustituirla por una fuente más cercana.",
+    ),
+    "EVIDENCE_CONTENT_MISSING": (
+        "Ningún documento recuperado tiene resumen inspeccionable.",
+        "Verificar el contenido antes de atribuir métodos o conclusiones; condicionar la propuesta.",
+    ),
+    "EVIDENCE_CONTENT_PARTIAL": (
+        "Solo parte de los documentos tiene resumen.",
+        "No atribuir métodos o conclusiones a documentos sin contenido inspeccionado.",
+    ),
+    "CONSTRAINT_CONFLICT": (
+        "El formulario y el texto declaran restricciones distintas.",
+        "Confirmar el valor correcto antes de continuar.",
+    ),
+}
+DETERMINISTIC_CODES = frozenset({
+    "EMPTY_EVIDENCE", "MISSING_REQUIRED_FIELD", "MISSING_ADVISOR_DISCLAIMER",
+    "REF_UNKNOWN", "REFERENCE_CONSISTENCY", "PLAN_OUT_OF_RANGE",
+    "DATA_ACCESS_UNKNOWN", "DATA_ACCESS_PRIVATE", "BUDGET_PAID_RESOURCE",
+    "HARDWARE_CONSTRAINT", "NON_ML_CONSTRAINT", "METRIC_AMBIGUOUS",
+    "CONSTRAINT_CONFLICT", "EVIDENCE_CONTENT_MISSING", "EVIDENCE_CONTENT_PARTIAL",
+})
+
+
+def markdown_parts(text: str) -> list[tuple[str, str]]:
+    """Render a small, safe Markdown subset into tagged Text parts."""
+    parts: list[tuple[str, str]] = []
+    for raw in str(text or "").splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            parts.append(("\n", "body"))
+            continue
+        if line.startswith("### "):
+            parts.append((line[4:].strip() + "\n", "h3"))
+        elif line.startswith("## "):
+            parts.append((line[3:].strip() + "\n", "h2"))
+        elif line.startswith("# "):
+            parts.append((line[2:].strip() + "\n", "h1"))
+        elif line.lstrip().startswith("- "):
+            depth = len(line) - len(line.lstrip())
+            parts.append(("  " * (depth // 2) + "• " + line.lstrip()[2:].strip() + "\n", "bullet"))
+        elif line.startswith("|"):
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if cells and all(set(cell) <= set("-: ") for cell in cells):
+                continue
+            parts.append(("   ".join(cells) + "\n", "mono"))
+        else:
+            parts.append((line.replace("**", "").replace("`", "") + "\n", "body"))
+    return parts
+
+
+def finding_source(finding: dict) -> str:
+    source = finding.get("source") if isinstance(finding, dict) else None
+    if source in {"deterministic", "semantic"}:
+        return source
+    code = str((finding or {}).get("code") or "")
+    return "deterministic" if code in DETERMINISTIC_CODES else "semantic"
+
+
+def finding_text_es(finding: dict) -> tuple[str, str, str]:
+    """Return (problema, acción, detalle original) in Spanish when known."""
+    code = str(finding.get("code") or "")
+    problem, action = FINDING_ES.get(
+        code,
+        ("Hallazgo de la revisión.", "Revisar el detalle y corregir antes de continuar."),
+    )
+    detail = str(finding.get("message") or "").strip()
+    if finding.get("action"):
+        detail += f" Acción original: {finding.get('action')}"
+    return problem, action, detail
 STAGE_LABELS = {
     "task_specification": "Entendiendo tu idea",
     "grounding_preventive": "Revisando restricciones",
@@ -533,27 +629,59 @@ class App:
 
         self.results_body = tk.Frame(scroll, bg=UI_SURFACE)
         hero = surface(self.results_body, padding=18)
-        hero.pack(fill="x")
         self.hero_title = label(hero.inner, "Resultado", font=FONT_H2)
         self.hero_title.pack(anchor="w")
         self.hero_detail = label(hero.inner, "", font=FONT_SMALL, fg=UI_TEXT_MUTED,
                                   wraplength=600, justify="left")
         self.hero_detail.pack(anchor="w", pady=(4, 0))
 
-        metrics = tk.Frame(self.results_body, bg=UI_SURFACE)
-        metrics.pack(fill="x", pady=(14, 0))
-        for index, (key, caption, hint) in enumerate((
-            ("attempts", "Intentos de API", "de un máximo local de 18"),
-            ("sessions", "Sesiones de diálogo", "máximo local 2"),
-            ("tokens", "Tokens reportados", "solo si el proveedor los informa"),
-            ("documents", "Documentos recuperados", "del corpus congelado"),
-        )):
-            row, column = divmod(index, 2)
-            tile = metric_card(metrics, caption, "—", hint)
-            tile.grid(row=row, column=column, sticky="nsew", padx=(0 if column == 0 else 10, 0),
-                      pady=(0 if row == 0 else 10, 0))
-            metrics.columnconfigure(column, weight=1)
-            self.metric_values[key] = tile.value_label
+        proposal = surface(self.results_body, padding=18)
+        proposal.pack(fill="x", pady=(14, 0))
+        section_header(proposal.inner, "Propuesta y viabilidad",
+                       "Lo que se obtuvo, su estado y lo que falta confirmar.").pack(fill="x")
+        self.summary_proposal_title = label(
+            proposal.inner, "—", font=FONT_H2, bg=UI_SURFACE, wraplength=600, justify="left"
+        )
+        self.summary_proposal_title.pack(anchor="w", pady=(8, 2))
+        self.summary_viability = label(proposal.inner, "—", font=FONT_BOLD, bg=UI_SURFACE)
+        self.summary_viability.pack(anchor="w", pady=(4, 2))
+        self.summary_viability_detail = label(
+            proposal.inner, "", font=FONT_SMALL, fg=UI_TEXT_MUTED, bg=UI_SURFACE,
+            wraplength=600, justify="left",
+        )
+        self.summary_viability_detail.pack(anchor="w")
+
+        risks = surface(self.results_body, padding=18)
+        risks.pack(fill="x", pady=(14, 0))
+        section_header(risks.inner, "Riesgos y validación",
+                       "Hallazgos que condicionan la propuesta.").pack(fill="x")
+        self.risks_text = rich_text(risks.inner, height=6, bg=UI_SURFACE)
+
+        actions = surface(self.results_body, padding=18)
+        actions.pack(fill="x", pady=(14, 0))
+        section_header(actions.inner, "Siguientes acciones",
+                       "Qué revisar o aportar antes de continuar.").pack(fill="x")
+        self.actions_text = rich_text(actions.inner, height=5, bg=UI_SURFACE)
+
+        evidence_card = surface(self.results_body, padding=18)
+        evidence_card.pack(fill="x", pady=(14, 0))
+        section_header(evidence_card.inner, "Evidencia y contenido",
+                       "La coincidencia léxica no es verificación científica.").pack(fill="x")
+        self.evidence_summary = label(
+            evidence_card.inner, "—", font=FONT_SMALL, fg=UI_TEXT_MUTED, bg=UI_SURFACE,
+            wraplength=600, justify="left",
+        )
+        self.evidence_summary.pack(anchor="w", pady=(6, 0))
+
+        continuation = surface(self.results_body, padding=18)
+        continuation.pack(fill="x", pady=(14, 0))
+        section_header(continuation.inner, "Cómo continuar",
+                       "Una nueva ejecución requiere datos o precisiones nuevas.").pack(fill="x")
+        self.continuation_text = label(
+            continuation.inner, "—", font=FONT_SMALL, fg=UI_TEXT_MUTED, bg=UI_SURFACE,
+            wraplength=600, justify="left",
+        )
+        self.continuation_text.pack(anchor="w", pady=(6, 0))
 
         corpus = surface(self.results_body, padding=18)
         corpus.pack(fill="x", pady=(14, 0))
@@ -580,21 +708,73 @@ class App:
         self._show_state("empty")
 
     def _build_proposal_tab(self) -> None:
-        tk = self.tk
+        tk, ttk = self.tk, self.ttk
         tab = tk.Frame(self.result_notebook, bg=UI_SURFACE)
         self.result_notebook.add(tab, text="Propuesta")
-        holder = surface(tab, padding=18)
-        holder.pack(fill="both", expand=True)
+        _canvas, scroll = scrollable(tab, bg=UI_SURFACE)
+
+        holder = surface(scroll, padding=18)
+        holder.pack(fill="x", pady=(0, 10))
         section_header(holder.inner, "Propuesta preliminar",
                        "Borrador asistido; requiere revisión académica humana.").pack(fill="x")
-        self.proposal_text = rich_text(holder.inner, height=18, bg=UI_SURFACE)
+        self.proposal_title_label = label(
+            holder.inner, "—", font=FONT_H2, bg=UI_SURFACE, wraplength=560, justify="left"
+        )
+        self.proposal_title_label.pack(anchor="w", pady=(8, 0))
+        self.proposal_fields = tk.Frame(holder.inner, bg=UI_SURFACE)
+        self.proposal_fields.pack(fill="x", pady=(8, 0))
+
+        plan_card = surface(scroll, padding=18)
+        plan_card.pack(fill="x", pady=(0, 10))
+        section_header(plan_card.inner, "Cronograma",
+                       "Hitos semanales declarados por la propuesta.").pack(fill="x")
+        self.plan_tree = ttk.Treeview(plan_card.inner, columns=("activity", "start", "end"),
+                                      show="headings", height=5)
+        for column, heading, width in (("activity", "Actividad", 420),
+                                       ("start", "Inicio (sem)", 90),
+                                       ("end", "Fin (sem)", 90)):
+            self.plan_tree.heading(column, text=heading)
+            self.plan_tree.column(column, width=width, anchor="w")
+        self.plan_tree.pack(fill="x", pady=(8, 0))
+
+        refs_card = surface(scroll, padding=18)
+        refs_card.pack(fill="x", pady=(0, 10))
+        section_header(refs_card.inner, "Referencias del corpus",
+                       "Metadatos del EvidencePack; el contenido solo se inspecciona si hay resumen.").pack(fill="x")
+        self.references_tree = ttk.Treeview(
+            refs_card.inner,
+            columns=("id", "title", "authors", "year", "url", "content"),
+            show="headings", height=5,
+        )
+        for column, heading, width in (
+            ("id", "ID", 120), ("title", "Título", 280), ("authors", "Autores", 170),
+            ("year", "Año", 55), ("url", "Enlace", 170), ("content", "Resumen", 80),
+        ):
+            self.references_tree.heading(column, text=heading)
+            self.references_tree.column(column, width=width, anchor="w")
+        self.references_tree.pack(fill="x", pady=(8, 0))
+        self.references_tree.bind("<Double-1>", self._open_reference_link)
+
+        alt_card = surface(scroll, padding=18)
+        alt_card.pack(fill="x", pady=(0, 10))
+        section_header(alt_card.inner, "Alternativas generadas",
+                       "Razones, supuestos y limitaciones declaradas.").pack(fill="x")
+        self.alternatives_holder = tk.Frame(alt_card.inner, bg=UI_SURFACE)
+        self.alternatives_holder.pack(fill="x", pady=(8, 0))
+
+        detail = surface(scroll, padding=18)
+        detail.pack(fill="x", pady=(0, 10))
+        section_header(detail.inner, "Detalle completo",
+                       "Texto íntegro de la propuesta para revisión y exportación.").pack(fill="x")
+        self.proposal_text = rich_text(detail.inner, height=16, bg=UI_SURFACE)
 
     def _build_evidence_tab(self) -> None:
         tk, ttk = self.tk, self.ttk
         tab = tk.Frame(self.result_notebook, bg=UI_SURFACE)
         self.result_notebook.add(tab, text="Evidencia")
-        holder = surface(tab, padding=18)
-        holder.pack(fill="both", expand=True)
+        _canvas, scroll = scrollable(tab, bg=UI_SURFACE)
+        holder = surface(scroll, padding=18)
+        holder.pack(fill="x", pady=(0, 10))
         section_header(holder.inner, "Antecedentes documentales",
                        "Orden léxico por similitud TF-IDF; no mide pertinencia ni calidad.").pack(fill="x")
         self.chart = ScoreBarChart(holder.inner, bg=UI_SURFACE, height=236)
@@ -623,8 +803,8 @@ class App:
         self.result_notebook.add(tab, text="Validación")
         holder = surface(tab, padding=18)
         holder.pack(fill="both", expand=True)
-        section_header(holder.inner, "Validación determinista",
-                       "Controles por reglas; no sustituye la revisión humana.").pack(fill="x")
+        section_header(holder.inner, "Validación de la propuesta",
+                       "Controles por reglas y auditoría semántica; no sustituye la revisión humana.").pack(fill="x")
         self.validation_text = rich_text(holder.inner, height=16, bg=UI_SURFACE)
 
     def _build_interpretation_tab(self) -> None:
@@ -655,7 +835,23 @@ class App:
         holder.pack(fill="both", expand=True)
         section_header(holder.inner, "Actividad real del sistema",
                        "Eventos del pipeline y uso registrado; detalle técnico secundario.").pack(fill="x")
-        self.activity_text = rich_text(holder.inner, height=16, bg=UI_SURFACE)
+        metrics = tk.Frame(holder.inner, bg=UI_SURFACE)
+        metrics.pack(fill="x", pady=(10, 0))
+        for index, (key, caption, hint) in enumerate((
+            ("attempts", "Intentos de API", "de un máximo local de 18"),
+            ("sessions", "Sesiones de diálogo", "máximo local 2"),
+            ("tokens", "Tokens reportados", "solo si el proveedor los informa"),
+            ("documents", "Documentos recuperados", "del corpus congelado"),
+        )):
+            row, column = divmod(index, 2)
+            tile = metric_card(metrics, caption, "—", hint)
+            tile.grid(row=row, column=column, sticky="nsew",
+                      padx=(0 if column == 0 else 10, 0),
+                      pady=(0 if row == 0 else 10, 0))
+            metrics.columnconfigure(column, weight=1)
+            self.metric_values[key] = tile.value_label
+        divider(holder.inner, bg=UI_SURFACE)
+        self.activity_text = rich_text(holder.inner, height=12, bg=UI_SURFACE)
 
     # ------------------------------------------------------------- form data
     def form_values(self) -> dict:
@@ -937,6 +1133,13 @@ class App:
         self.result_detail.configure(text=friendly)
         self.hero_title.configure(text="La ejecución no terminó")
         self.hero_detail.configure(text=friendly)
+        self.summary_proposal_title.configure(text="Sin propuesta")
+        self.summary_viability.configure(text="Error de ejecución")
+        self.summary_viability_detail.configure(text=friendly)
+        self._set_rich(self.risks_text, [("No se generaron resultados nuevos.\n", "danger")])
+        self._set_rich(self.actions_text, [("Revisa el detalle y vuelve a intentarlo.\n", "muted")])
+        self.evidence_summary.configure(text="Sin evidencia nueva.")
+        self.continuation_text.configure(text="Puedes reintentar o seguir con la exploración local.")
         for value in self.metric_values.values():
             value.configure(text="—")
         self.chart.render([])
@@ -1023,6 +1226,13 @@ class App:
             value.configure(text="—")
         self.hero_title.configure(text="Resultado")
         self.hero_detail.configure(text="")
+        self.summary_proposal_title.configure(text="—")
+        self.summary_viability.configure(text="—")
+        self.summary_viability_detail.configure(text="")
+        self._set_rich(self.risks_text, [])
+        self._set_rich(self.actions_text, [])
+        self.evidence_summary.configure(text="—")
+        self.continuation_text.configure(text="—")
         for child in self.limits_holder.winfo_children():
             child.destroy()
         self.storage_text.configure(text="Aún no hay resultados guardados.")
@@ -1033,6 +1243,28 @@ class App:
     def retry_button_state(self, enabled: bool) -> None:  # pragma: no cover - compatibility shim
         if hasattr(self, "retry_button"):
             self.retry_button.state(["!disabled"] if enabled else ["disabled"])
+
+    def _mark_stages_finished(self, result: dict) -> None:
+        failed = {
+            str(event.get("stage"))
+            for event in self._activity_events
+            if isinstance(event, dict) and str(event.get("status") or "").upper() in {"FAILED", "ERROR"}
+        }
+        warned = {
+            str(event.get("stage"))
+            for event in self._activity_events
+            if isinstance(event, dict) and str(event.get("status") or "").upper() == "REVISE"
+        }
+        for key, (dot, text) in self.stage_chips.items():
+            if key in failed:
+                dot.configure(fg=UI_DANGER)
+                text.configure(fg=UI_DANGER)
+            elif key in warned:
+                dot.configure(fg=UI_WARNING)
+                text.configure(fg=UI_WARNING)
+            else:
+                dot.configure(fg=UI_SUCCESS)
+                text.configure(fg=UI_SUCCESS)
 
     def _append_activity(self, event: dict) -> None:
         if not isinstance(event, dict):
@@ -1081,7 +1313,7 @@ class App:
         else:
             kind = status_kind(status)
             self.result_banner.configure(text=STATUS_LABELS.get(status, "Resultado"))
-            reason = result.get("close_reason") or ""
+            reason = result.get("close_reason") or (result.get("metrics") or {}).get("close_reason") or ""
             self.result_detail.configure(
                 text=REASON_LABELS.get(reason, "Revisa el resumen y las limitaciones.")
             )
@@ -1092,12 +1324,24 @@ class App:
         self._render_validation(result)
         self._render_report(result)
         self._render_activity(result)
+        self._mark_stages_finished(result)
         needs_answers = status == "NEEDS_CLARIFICATION"
-        self.retry_button.state(["!disabled"] if needs_answers else ["disabled"])
+        validation = result.get("validation") or {}
+        is_local = result.get("mode") == "local_retrieval"
+        can_continue = (not is_local) and (
+            needs_answers or status == "PARTIAL" or validation.get("status") == "REVISE"
+        )
+        self.retry_button.state(["!disabled"] if can_continue else ["disabled"])
         self.export_button.state(["!disabled"])
-        if needs_answers:
+        if is_local:
+            self.result_detail.configure(text=LOCAL_LABEL)
+        elif needs_answers:
             self.result_detail.configure(
                 text="Hay preguntas reales pendientes. Complétalas y pulsa «Reintentar»."
+            )
+        elif can_continue:
+            self.result_detail.configure(
+                text="Hay hallazgos abiertos. Revisa los riesgos y pulsa «Reintentar» para añadir precisiones."
             )
         self._apply_pill(status, mode)
 
@@ -1107,8 +1351,8 @@ class App:
             return
         kind = status_kind(status)
         text = {
-            "success": "Aprobada por controles",
-            "warning": "Resultado parcial",
+            "success": "Aprobada",
+            "warning": "Requiere ajustes",
             "danger": "Falló",
             "info": "Requiere tu respuesta",
         }.get(kind, "Resultado")
@@ -1127,14 +1371,103 @@ class App:
         statistics = evidence.get("statistics") or result.get("statistics") or {}
         corpus = statistics.get("corpus") or {}
         topic = statistics.get("topic") or {}
+        content = statistics.get("content") or {}
         documents = evidence.get("documents") or result.get("documents") or []
         status = result.get("status")
-        reason = REASON_LABELS.get(result.get("close_reason") or "", "Revisa las limitaciones.")
+        validation = result.get("validation") or {}
+        findings = [f for f in (validation.get("findings") or []) if isinstance(f, dict)]
+        draft = result.get("draft") or {}
+        selected = draft.get("selected") if isinstance(draft.get("selected"), dict) else None
+        reason = REASON_LABELS.get(
+            result.get("close_reason") or metrics.get("close_reason") or "",
+            "Revisa las limitaciones.",
+        )
+
         self.hero_title.configure(
             text="Antecedentes documentales" if result.get("mode") == "local_retrieval"
             else "Resumen de la ejecución"
         )
         self.hero_detail.configure(text=reason)
+
+        if result.get("mode") == "local_retrieval":
+            self.summary_proposal_title.configure(text="Exploración de antecedentes")
+            self.summary_viability.configure(text="Sin propuesta generada")
+            self.summary_viability_detail.configure(
+                text="La exploración local recupera documentos y estadísticas; no genera ni valida una propuesta."
+            )
+        elif selected:
+            self.summary_proposal_title.configure(text=str(selected.get("title") or "Propuesta sin título"))
+            validation_status = validation.get("status") or status
+            labels = {"PASS": "Aprobada por los controles", "REVISE": "Requiere ajustes",
+                      "INSUFFICIENT": "Evidencia insuficiente"}
+            self.summary_viability.configure(
+                text=f"Viabilidad: {labels.get(validation_status, validation_status or 'sin dictamen')}"
+            )
+            critical = sum(1 for f in findings if f.get("severity") == "CRITICAL")
+            warnings = sum(1 for f in findings if f.get("severity") == "WARNING")
+            self.summary_viability_detail.configure(
+                text=f"{critical} riesgo(s) crítico(s) y {warnings} advertencia(s). "
+                     "La propuesta es preliminar y requiere revisión académica humana."
+            )
+        else:
+            self.summary_proposal_title.configure(text="Sin propuesta completa")
+            self.summary_viability.configure(text="No se seleccionó una propuesta")
+            self.summary_viability_detail.configure(text=reason)
+
+        risk_parts: list[tuple[str, str]] = []
+        if findings:
+            for finding in findings:
+                problem, action, _detail = finding_text_es(finding)
+                source = "Validación determinista" if finding_source(finding) == "deterministic" else "Auditoría semántica"
+                tag = {"CRITICAL": "danger", "WARNING": "warning"}.get(finding.get("severity"), "body")
+                risk_parts.append((f"[{finding.get('severity')}] {problem}\n", tag))
+                risk_parts.append((f"  {source}. Acción: {action}\n", "muted"))
+        else:
+            risk_parts.append(("Sin hallazgos de validación reportados.\n", "muted"))
+        self._set_rich(self.risks_text, risk_parts)
+
+        actions: list[str] = []
+        for finding in findings:
+            _problem, action, _detail = finding_text_es(finding)
+            if action not in actions:
+                actions.append(action)
+        if actions:
+            self._set_rich(self.actions_text, [(f"• {action}\n", "bullet") for action in actions])
+        else:
+            self._set_rich(self.actions_text, [("No hay acciones pendientes reportadas.\n", "muted")])
+
+        total_docs = content.get("documents", len(documents))
+        with_abstract = content.get("with_abstract")
+        if with_abstract is None:
+            with_abstract = sum(
+                1 for doc in documents
+                if (isinstance(doc.get("abstract"), str) and doc["abstract"].strip())
+                or doc.get("abstract_available") is True
+            )
+        matched = topic.get("matched_count")
+        evidence_bits = [f"{total_docs} documento(s) recuperado(s) del corpus congelado"]
+        if isinstance(with_abstract, int):
+            evidence_bits.append(f"{with_abstract} con resumen inspeccionable")
+            evidence_bits.append(f"{max(0, total_docs - with_abstract)} solo título/palabras clave")
+        if isinstance(matched, int):
+            evidence_bits.append(f"{matched} coincidencias léxicas en la colección")
+        evidence_text = " · ".join(evidence_bits) + "."
+        if isinstance(with_abstract, int) and total_docs and with_abstract == 0:
+            evidence_text += " No se inspeccionó el contenido: la coincidencia léxica no verifica pertinencia ni calidad."
+        self.evidence_summary.configure(text=evidence_text)
+
+        if result.get("mode") == "local_retrieval":
+            continuation = "Puedes exportar los antecedentes o iniciar una investigación con IA."
+        elif status == "SUCCESS":
+            continuation = "Puedes exportar el informe o iniciar otra investigación sin reconfigurar."
+        elif status in {"PARTIAL", "NEEDS_CLARIFICATION"} or validation.get("status") == "REVISE":
+            continuation = (
+                "El resultado es parcial porque hay hallazgos abiertos. Revisa las acciones y pulsa "
+                "«Reintentar» para añadir datos o precisiones; no se repetirá automáticamente."
+            )
+        else:
+            continuation = "Revisa el diagnóstico en Actividad antes de decidir una nueva ejecución."
+        self.continuation_text.configure(text=continuation)
 
         self.metric_values["attempts"].configure(
             text=str(metrics.get("llm_calls", "—")) if metrics else "—")
@@ -1168,15 +1501,9 @@ class App:
             text = "La ejecución no reportó una carpeta de resultados."
         self.storage_text.configure(text=text)
 
-        parts = [("Resumen de la ejecución", "h2")]
+        parts = [("Detalle de la ejecución", "h2")]
         if result.get("label"):
             parts.append((f"Aviso: {result['label']}\n", "warning"))
-        if metrics:
-            parts.append((
-                f"Uso: {metrics.get('llm_calls')} intentos de API · {metrics.get('sessions')} sesión(es). "
-                "La cuota real del proveedor no se verifica automáticamente.\n", "muted"))
-            if metrics.get("usage_report"):
-                parts.append((f"Reporte de tokens: {metrics.get('usage_report')}.\n", "muted"))
         if limitations:
             parts.append(("Limitaciones\n", "h3"))
             for item in limitations:
@@ -1227,10 +1554,12 @@ class App:
         evidence = result.get("evidence") or {}
         documents = evidence.get("documents") or result.get("documents") or []
         for doc in documents:
+            score = doc.get("score")
+            score_text = f"{float(score):.3f}" if isinstance(score, (int, float)) else "—"
             self.evidence_tree.insert(
                 "", "end",
                 values=(doc.get("document_id"), doc.get("title"), doc.get("year"),
-                        doc.get("score"), doc.get("url")),
+                        score_text, doc.get("url")),
             )
         self.chart.render(documents)
         statistics = evidence.get("statistics") or result.get("statistics") or {}
@@ -1259,12 +1588,92 @@ class App:
     def _render_proposal(self, result: dict) -> None:
         draft = result.get("draft") or {}
         selected = draft.get("selected")
-        if not selected:
+        evidence = result.get("evidence") or {}
+        docs = {
+            doc.get("document_id"): doc
+            for doc in (evidence.get("documents") or [])
+            if isinstance(doc, dict) and doc.get("document_id")
+        }
+        for item in self.plan_tree.get_children():
+            self.plan_tree.delete(item)
+        for item in self.references_tree.get_children():
+            self.references_tree.delete(item)
+        for child in self.proposal_fields.winfo_children():
+            child.destroy()
+        for child in self.alternatives_holder.winfo_children():
+            child.destroy()
+
+        if not selected or not isinstance(selected, dict):
+            self.proposal_title_label.configure(text="Sin propuesta completa")
             self._set_rich(self.proposal_text, [
                 ("No se generó una propuesta completa en esta ejecución.\n", "warning"),
                 ("Puedes responder las preguntas pendientes o explorar antecedentes.\n", "muted"),
             ])
+            label(self.proposal_fields, "No hay campos de propuesta para mostrar.",
+                  font=FONT_SMALL, fg=UI_TEXT_MUTED).pack(anchor="w")
             return
+
+        self.proposal_title_label.configure(text=str(selected.get("title") or "Propuesta sin título"))
+        for field, caption in (
+            ("question", "Pregunta"), ("objective", "Objetivo"),
+            ("methodology", "Metodología"), ("data_requirements", "Datos requeridos"),
+        ):
+            card = surface(self.proposal_fields, padding=12)
+            card.pack(fill="x", pady=(0, 8))
+            label(card.inner, caption.upper(), font=FONT_SMALL_BOLD, fg=UI_TEXT_MUTED).pack(anchor="w")
+            label(card.inner, _stringify(selected.get(field)), font=FONT_BODY,
+                  wraplength=520, justify="left").pack(anchor="w", pady=(3, 0))
+
+        plan = selected.get("plan")
+        if isinstance(plan, list) and plan:
+            for item in plan:
+                if isinstance(item, dict):
+                    self.plan_tree.insert("", "end", values=(
+                        item.get("activity") or "—",
+                        item.get("start_week") if item.get("start_week") is not None else "—",
+                        item.get("end_week") if item.get("end_week") is not None else "—",
+                    ))
+        else:
+            self.plan_tree.insert("", "end", values=("Sin cronograma declarado", "—", "—"))
+
+        for ref_id in selected.get("reference_ids") or []:
+            doc = docs.get(ref_id)
+            if not doc:
+                self.references_tree.insert("", "end", values=(ref_id, "No encontrado en el EvidencePack",
+                                                               "—", "—", "—", "—"))
+                continue
+            has_content = bool(
+                (isinstance(doc.get("abstract"), str) and doc.get("abstract").strip())
+                or doc.get("abstract_available") is True
+            )
+            self.references_tree.insert("", "end", values=(
+                ref_id, doc.get("title") or "—", doc.get("authors") or "—",
+                doc.get("year") if doc.get("year") is not None else "—",
+                doc.get("url") or "—", "sí" if has_content else "no",
+            ))
+
+        alternatives = draft.get("alternatives") or []
+        if alternatives:
+            for alt in alternatives:
+                if not isinstance(alt, dict):
+                    continue
+                card = surface(self.alternatives_holder, padding=12)
+                card.pack(fill="x", pady=(0, 8))
+                label(card.inner, str(alt.get("title") or "Alternativa sin título"),
+                      font=FONT_SMALL_BOLD, fg=UI_ACCENT).pack(anchor="w")
+                label(card.inner, f"Razón: {_stringify(alt.get('rationale'))}",
+                      font=FONT_SMALL, fg=UI_TEXT_MUTED, wraplength=520,
+                      justify="left").pack(anchor="w", pady=(2, 0))
+                label(card.inner, f"Supuestos: {_stringify(alt.get('assumptions'))}",
+                      font=FONT_SMALL, fg=UI_TEXT_MUTED, wraplength=520,
+                      justify="left").pack(anchor="w")
+                label(card.inner, f"Limitaciones: {_stringify(alt.get('limitations'))}",
+                      font=FONT_SMALL, fg=UI_TEXT_MUTED, wraplength=520,
+                      justify="left").pack(anchor="w")
+        else:
+            label(self.alternatives_holder, "Sin alternativas declaradas.",
+                  font=FONT_SMALL, fg=UI_TEXT_MUTED).pack(anchor="w")
+
         parts = []
         for key, label_text in (
             ("title", "Título"), ("question", "Pregunta"), ("objective", "Objetivo"),
@@ -1287,22 +1696,28 @@ class App:
             return
         status_labels = {"PASS": "Aprobada por los controles", "REVISE": "Requiere ajustes",
                          "INSUFFICIENT": "Evidencia insuficiente"}
-        severity_labels = {"CRITICAL": "Crítico", "WARNING": "Advertencia", "INFO": "Información"}
+        findings = [f for f in (validation.get("findings") or []) if isinstance(f, dict)]
         kind = status_kind(validation.get("status"))
         parts = [("Resultado", "label"),
                  (f": {status_labels.get(validation.get('status'), validation.get('status'))}\n",
                   "success" if kind == "success" else "warning" if kind == "warning" else "body")]
-        findings = validation.get("findings") or []
-        if findings:
-            parts.append(("Hallazgos\n", "h3"))
-            for finding in findings:
-                if isinstance(finding, dict):
-                    severity = severity_labels.get(finding.get("severity"), finding.get("severity"))
-                    field = str(finding.get("field") or "").replace("selected.", "").replace("_", " ")
-                    detail = finding.get("action") or finding.get("message") or ""
-                    tag = "danger" if str(severity).lower().startswith("crít") else "body"
-                    parts.append((f"• [{severity}] {field}: {detail}\n", tag))
-        else:
+        for source_key, source_label in (
+            ("deterministic", "Validación determinista"),
+            ("semantic", "Auditoría semántica generativa"),
+        ):
+            group = [f for f in findings if finding_source(f) == source_key]
+            if not group:
+                continue
+            parts.append((f"{source_label}\n", "h3"))
+            for finding in group:
+                problem, action, detail = finding_text_es(finding)
+                severity = finding.get("severity") or "INFO"
+                tag = {"CRITICAL": "danger", "WARNING": "warning"}.get(severity, "body")
+                parts.append((f"[{severity}] {problem}\n", tag))
+                parts.append((f"Acción: {action}\n", "body"))
+                if detail:
+                    parts.append((f"Detalle técnico: {detail}\n", "muted"))
+        if not findings:
             parts.append(("Sin hallazgos reportados.\n", "muted"))
         self._set_rich(self.validation_text, parts)
 
@@ -1310,7 +1725,7 @@ class App:
         report = result.get("report")
         if not report and result.get("mode") == "local_retrieval":
             report = export_markdown(result)
-        self._set_rich(self.report_text, [(report or "Sin informe.", "body")])
+        self._set_rich(self.report_text, markdown_parts(report or "Sin informe."))
 
     def _render_activity(self, result: dict) -> None:
         parts = []
@@ -1335,14 +1750,18 @@ class App:
     def _retry_with_answers(self) -> None:
         if not self._last_request or not self._result:
             return
-        questions = (self._result.get("task") or {}).get("clarification_questions") or []
+        task = self._result.get("task") or {}
+        questions = list(task.get("clarification_questions") or [])
         if not questions:
-            return
+            findings = (self._result.get("validation") or {}).get("findings") or []
+            questions = [finding_text_es(f)[1] for f in findings if isinstance(f, dict)]
+        if not questions:
+            questions = ["Añade datos, fuentes o precisiones que permitan una nueva ejecución."]
         answers = self._prompt_answers(questions)
         if answers is None:
             return
         base = self._last_request["query"]
-        query = f"{base}\n\nAclaraciones:\n{answers}"
+        query = f"{base}\n\nPrecisiones para la nueva ejecución:\n{answers}"
         self.query.delete("1.0", "end")
         self.query.insert("1.0", query)
         self._start_local() if self._result.get("mode") == "local_retrieval" else self._start_live()
@@ -1427,6 +1846,14 @@ class App:
         if not selection:
             return
         url = _safe_http_url(self.evidence_tree.item(selection[0], "values")[4])
+        if url:
+            webbrowser.open(url)
+
+    def _open_reference_link(self, _event=None) -> None:
+        selection = self.references_tree.selection()
+        if not selection:
+            return
+        url = _safe_http_url(self.references_tree.item(selection[0], "values")[4])
         if url:
             webbrowser.open(url)
 

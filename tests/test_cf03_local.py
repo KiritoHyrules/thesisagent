@@ -28,7 +28,12 @@ class ExploreTests(unittest.TestCase):
         documents = self.engine.retrieve("aprendizaje", k=5)
         self.assertEqual(result["mode"], "local_retrieval")
         self.assertEqual(result["label"], LOCAL_LABEL)
-        self.assertEqual(result["documents"], documents)
+        self.assertEqual([d["document_id"] for d in result["documents"]],
+                         [d["document_id"] for d in documents])
+        self.assertEqual([d["score"] for d in result["documents"]],
+                         [d["score"] for d in documents])
+        for doc in result["documents"]:
+            self.assertIn("abstract_available", doc)
         self.assertEqual(result["statistics"]["topic"], self.engine.topic_stats("aprendizaje"))
         self.assertEqual(result["corpus_version"], self.engine.corpus_version)
         self.assertIsNone(result["draft"]["selected"])
