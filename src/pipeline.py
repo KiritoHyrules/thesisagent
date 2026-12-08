@@ -658,20 +658,43 @@ def _validate_extracted_draft(
 
 
 def _verify_final_report_integrity(report: str, draft: dict, evidence: dict) -> dict[str, Any]:
-    """Final Python control K: ensure Report Generator introduced no unauthorized citations."""
+    """Final Python control K: ensure Report Generator introduced no unauthorized citations.
+
+    A failure of the primary verifier is reported as ``integrity_unavailable`` and never
+    becomes a permissive PASS: only an explicit check can approve the document.
+    """
     try:
         from src.evaluation import verify_report_integrity
 
-        return verify_report_integrity(report, draft, evidence)
-    except Exception:  # noqa: BLE001
-        evidence_ids = {
-            d["document_id"].strip()
-            for d in ((evidence or {}).get("documents") or [])
-            if isinstance(d, dict) and isinstance(d.get("document_id"), str) and d["document_id"].strip()
+        result = verify_report_integrity(report, draft, evidence)
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "valid": False,
+            "status": "integrity_unavailable",
+            "error_type": type(exc).__name__,
+            "cited_ids": [],
+            "unauthorized_ids": [],
         }
-        cited = sorted(set(_DOC_ID_RE.findall(report or "")))
-        unauthorized = [doc_id for doc_id in cited if doc_id not in evidence_ids]
-        return {"valid": len(unauthorized) == 0, "cited_ids": cited, "unauthorized_ids": unauthorized}
+    valid = bool(result.get("valid"))
+    return {**result, "valid": valid, "status": "PASS" if valid else "unauthorized_reference"}
+
+
+def _minimal_report(status: str, close_reason: str, limitations: list[str]) -> str:
+    """Safe report when the generated document cannot be published as validated."""
+    lines = [
+        "# Informe ThesisAgent AI (versión mínima)",
+        "",
+        f"- Estado: {status}",
+        f"- Motivo: {close_reason}",
+        "",
+        "## Dictamen",
+        "- No se publica la propuesta: el control final de integridad no aprobó el documento generado.",
+        "- Se conservan los límites y la evidencia disponibles en el resultado de la ejecución.",
+        "",
+        "## Limitaciones",
+    ]
+    lines.extend(f"- {lim}" for lim in limitations)
+    return "\n".join(lines)
 
 
 def _generate_report(run_result):
@@ -744,6 +767,21 @@ def _generate_report(run_result):
         if isinstance(f, dict):
             lines.append(f"  - [{f.get('severity')}] {f.get('code')} ({f.get('field')})")
     lines.append("")
+    integrity = run_result.get("integrity") or {}
+    if integrity:
+        lines.extend(
+            [
+                "## Control de integridad final",
+                f"- Estado: {integrity.get('status')}",
+            ]
+        )
+        if integrity.get("unauthorized_ids"):
+            lines.append(f"- Citas no autorizadas detectadas: {integrity.get('unauthorized_ids')}")
+        if integrity.get("status") == "integrity_unavailable":
+            lines.append("- La verificación principal no pudo completarse; el estado no puede ser SUCCESS.")
+        elif integrity.get("status") != "PASS":
+            lines.append("- El documento generado no fue aprobado; no se publica como propuesta validada.")
+        lines.append("")
     lines.append("## Limitaciones")
     for lim in (run_result.get("limitations") or []):
         lines.append(f"- {lim}")
@@ -1298,6 +1336,33 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     if callable(config.get("report_mutator")):
         report = config["report_mutator"](report)
 
+    integrity = _verify_final_report_integrity(report, draft, evidence)
+    if integrity.get("status") != "PASS":
+        if integrity.get("status") == "integrity_unavailable":
+            limitations.append(
+                "El control final de integridad no pudo completarse; no se declara SUCCESS."
+            )
+            failure_reason = "report_integrity_unavailable"
+        else:
+            limitations.append(
+                "Control final de integridad rechazó citas bibliográficas fuera de los documentos aprobados."
+            )
+            failure_reason = "report_integrity_failed"
+        if status == "SUCCESS":
+            status = "PARTIAL"
+            close_reason = failure_reason
+        # One definitive render with the final status and dictamen, then verify that document too.
+        prelim_result.update(status=status, limitations=limitations, integrity=integrity)
+        report = roles.execute("report_generator", _generate_report, prelim_result)
+        if callable(config.get("report_mutator")):
+            report = config["report_mutator"](report)
+        recheck = _verify_final_report_integrity(report, draft, evidence)
+        if recheck.get("status") != "PASS":
+            report = _minimal_report(status, close_reason, limitations)
+            integrity = {**recheck, "valid": False, "published_minimal_report": True}
+        else:
+            integrity = recheck
+
     _emit_trace(
         stage="report_generation",
         session_id=active_session_id,
@@ -1308,15 +1373,6 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         status="completed",
     )
 
-    integrity = _verify_final_report_integrity(report, draft, evidence)
-    if not integrity.get("valid", True):
-        limitations.append(
-            "Control final de integridad rechazó citas bibliográficas fuera de los documentos aprobados."
-        )
-        if status == "SUCCESS":
-            status = "PARTIAL"
-            close_reason = "report_integrity_failed"
-
     _emit_trace(
         stage="final_control",
         session_id=active_session_id,
@@ -1325,13 +1381,19 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         event_type="control.final",
         summary=(
             "Final Python integrity check K passed"
-            if integrity.get("valid", True)
-            else f"Final Python integrity check K failed: unauthorized_ids={integrity.get('unauthorized_ids')}"
+            if integrity.get("status") == "PASS"
+            else (
+                "Final Python integrity check K unavailable"
+                if integrity.get("status") == "integrity_unavailable"
+                else f"Final Python integrity check K failed: unauthorized_ids={integrity.get('unauthorized_ids')}"
+            )
         ),
-        status="PASS" if integrity.get("valid", True) else "FAILED",
+        status="PASS" if integrity.get("status") == "PASS" else "FAILED",
         extra={
             "cited_ids": integrity.get("cited_ids", []),
             "unauthorized_ids": integrity.get("unauthorized_ids", []),
+            "integrity_status": integrity.get("status"),
+            "published_minimal_report": bool(integrity.get("published_minimal_report", False)),
         },
     )
 

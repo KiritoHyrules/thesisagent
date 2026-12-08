@@ -285,6 +285,54 @@ class PipelineTests(unittest.TestCase):
             )
             self.assertEqual(tampered["status"], "PARTIAL")
             self.assertEqual(tampered["metrics"]["close_reason"], "report_integrity_failed")
+            self.assertIn("Estado: PARTIAL", tampered["report"])
+            self.assertNotIn("Estado: SUCCESS", tampered["report"])
+            with open(tampered["trace_path"], encoding="utf-8") as f:
+                tampered_events = [json.loads(line) for line in f]
+            run_end = [e for e in tampered_events if e["event_type"] == "run.end"][0]
+            control = [e for e in tampered_events if e["event_type"] == "control.final"][0]
+            self.assertEqual(run_end["status"], "PARTIAL")
+            self.assertEqual(control["status"], "FAILED")
+
+    @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
+    @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
+    def test_success_status_is_consistent_between_json_report_and_trace(self, _spec, _diag):
+        with tempfile.TemporaryDirectory() as td:
+            result = run_pipeline(
+                {"request_id": "CONSISTENT", "query": "aprendizaje", "months": 4},
+                config={"data_engine": self.engine, "client": object(), "results_dir": td},
+            )
+            events = [json.loads(line) for line in Path(result["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(result["status"], "SUCCESS")
+        self.assertEqual(result["metrics"]["close_reason"], "completed")
+        self.assertIn("Estado: SUCCESS", result["report"])
+        run_end = [e for e in events if e["event_type"] == "run.end"][0]
+        control = [e for e in events if e["event_type"] == "control.final"][0]
+        self.assertEqual(run_end["status"], "SUCCESS")
+        self.assertEqual(control["status"], "PASS")
+        self.assertEqual(control["integrity_status"], "PASS")
+
+    @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
+    @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
+    @patch("src.evaluation.verify_report_integrity", side_effect=RuntimeError("K unavailable"))
+    def test_k_verifier_unavailable_never_returns_success(self, _verify, _spec, _diag):
+        with tempfile.TemporaryDirectory() as td:
+            result = run_pipeline(
+                {"request_id": "K_DOWN", "query": "aprendizaje", "months": 4},
+                config={"data_engine": self.engine, "client": object(), "results_dir": td},
+            )
+            events = [json.loads(line) for line in Path(result["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["metrics"]["close_reason"], "report_integrity_unavailable")
+        self.assertIn("versión mínima", result["report"])
+        self.assertNotIn("Estado: SUCCESS", result["report"])
+        control = [e for e in events if e["event_type"] == "control.final"][0]
+        run_end = [e for e in events if e["event_type"] == "run.end"][0]
+        self.assertEqual(control["status"], "FAILED")
+        self.assertEqual(control["integrity_status"], "integrity_unavailable")
+        self.assertTrue(control["published_minimal_report"])
+        self.assertEqual(run_end["status"], "PARTIAL")
+        self.assertEqual(run_end["close_reason"], "report_integrity_unavailable")
 
     def test_closed_dialogue_without_elaborated_proposal_never_returns_success_or_pass(self):
         rules_path = str(ROOT / "data" / "grounding_rules.json")

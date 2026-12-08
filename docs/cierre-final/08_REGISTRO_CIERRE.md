@@ -6,14 +6,14 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-02 en curso; CF-02.2 done → CF-02.3 (cierre, validación y reporte)
-- Última microtarea verificada: CF-02.2 (R02, R03, R04, R06)
+- Tarjeta activa / microtarea: CF-02 done → CF-03.1 (adaptador compartido y resultados por ejecución)
+- Última microtarea verificada: CF-02.3 (R07; R08 modular)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-02.3 → R07, R08
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 145 tests`, OK
-- Evidencia sanitizada (ruta y versión): `src/request_adapter.py`, `src/m01.py`, `main.py`, `tests/test_cf02_request.py`
-- Siguiente acción exacta: `foco.py show CF-02.3` y leer su parte
-- Bloqueo / acción humana / trabajo independiente habilitado: salida estructurada no verificada en vivo (requiere autorización de Alex); resto offline
+- Contrato / IDs aplicables: CF-03.1 → R09, R11
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 147 tests`, OK
+- Evidencia sanitizada (ruta y versión): `tests/test_pipeline.py`, `src/pipeline.py`
+- Siguiente acción exacta: `foco.py show CF-03.1` y leer su parte
+- Bloqueo / acción humana / trabajo independiente habilitado: R08 monolítico se revalida en CF-03.7/06; G2/G3 requieren a Alex
 - G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
@@ -87,6 +87,15 @@ Siguiente acción / responsable:
 - **Context7:** consulta única sobre el endpoint OpenAI-compatible de Gemini; la documentación primaria confirma `response_format` y el parseo estructurado. `strict` no está confirmado para este endpoint → no se envía en el TaskSpec; la validación local estricta es la autoridad. El camino de auditoría conserva `strict: True` preexistente: riesgo a comprobar en la corrida viva G2.
 - **Limitación:** la salida estructurada se verificó con transporte mock, no en vivo (sin autorización de cuota).
 - **Siguiente acción:** CF-02.3.
+
+### CF-02.3 — Cierre, validación y reporte consistente (Done)
+- **Estado:** Done (R07; R08 modular). 2026-12-08.
+- **Defecto confirmado (S05):** el informe se generaba antes del control K y, al degradar SUCCESS→PARTIAL, conservaba `Estado: SUCCESS`; el *fallback* por regex del snapshot podía declarar `valid=True` si la verificación principal fallaba.
+- **Cambios:** `_verify_final_report_integrity` distingue `PASS`, `unauthorized_reference` e `integrity_unavailable` y nunca aprueba sin verificación; una sola decisión final degrada SUCCESS y fija `close_reason`; el informe se re-renderiza con estado, limitaciones y dictamen finales y se vuelve a verificar; si el documento definitivo tampoco pasa, se publica un informe mínimo sin propuesta ni citas. `control.final` registra `integrity_status` y `published_minimal_report`; `run.end` coincide con el estado final.
+- **Comando de prueba:** `tests.test_pipeline` → 14 OK; suite completa `Ran 147 tests`, OK.
+- **Criterios cubiertos:** R07 (cita ajena, excepción de K, crítico determinista ya cubierto por `test_llm_review_cannot_override_deterministic_critical_findings`, consistencia JSON/MD/traza). R08 modular 147 OK; R08 monolítico se revalida en CF-03.7/CF-06.
+- **Limitación:** la suite monolítica no se re-ejecutó porque la distribución aún no se regenera desde este HEAD (CF-03.7).
+- **Siguiente acción:** CF-03.1.
 
 ## Decisiones y desviaciones
 
