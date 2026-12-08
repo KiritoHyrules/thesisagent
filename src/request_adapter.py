@@ -14,6 +14,7 @@ import uuid
 from typing import Any
 
 MAX_QUERY_CHARS = 8000
+MAX_QUERY_BYTES = 16 * 1024
 MAX_FIELD_CHARS = 2000
 MAX_LIST_ITEMS = 20
 MAX_ITEM_CHARS = 300
@@ -124,6 +125,8 @@ def build_request(
         raise RequestValidationError("query", "describe el interés de investigación")
     if len(query) > MAX_QUERY_CHARS:
         raise RequestValidationError("query", f"no debe superar {MAX_QUERY_CHARS} caracteres")
+    if len(query.encode("utf-8")) > MAX_QUERY_BYTES:
+        raise RequestValidationError("query", "no debe superar 16 KiB en UTF-8")
     return {
         "request_id": _request_id(request_id),
         "query": query,

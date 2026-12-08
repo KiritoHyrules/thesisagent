@@ -1,5 +1,7 @@
 """M01 walking skeleton: CAMEL prompts/backend, AutoGen delivery, shared budget."""
 
+from datetime import datetime, timezone
+
 import json
 import re
 import time
@@ -127,38 +129,95 @@ def semantic_audit_diagnostic(budget, error):
     return {"reason": reason, **_capture_diagnostic(budget, error, phase="semantic_audit", role="validation")}
 
 
-def _is_retryable_provider_error(error: Exception) -> bool:
-    """Return True for transient provider errors: timeout, HTTP 429, or HTTP 503."""
+MAX_PAYLOAD_BYTES = 64 * 1024
+MAX_QUERY_BYTES = 16 * 1024
+VOLUME_WINDOW_SECONDS = 60.0
+
+
+class PayloadLimitError(ValueError):
+    """A request body exceeds the local volume guard; nothing is sent."""
+
+
+def _payload_bytes(kwargs) -> int:
+    return len(json.dumps(kwargs, ensure_ascii=False, default=str).encode("utf-8"))
+
+
+def _retry_after_seconds(error: Exception) -> float | None:
+    """Accept only a documented, valid Retry-After signal from the provider."""
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    try:
+        raw = headers.get("retry-after") or headers.get("Retry-After")
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    raw = raw.strip()
+    seconds: float | None = None
+    if raw.isdigit():
+        seconds = float(raw)
+    else:
+        try:
+            from email.utils import parsedate_to_datetime
+
+            moment = parsedate_to_datetime(raw)
+            if moment is not None:
+                if moment.tzinfo is None:
+                    from datetime import timezone
+
+                    moment = moment.replace(tzinfo=timezone.utc)
+                seconds = (moment - datetime.now(timezone.utc)).total_seconds()
+        except (TypeError, ValueError):
+            seconds = None
+    if seconds is None or seconds <= 0:
+        return None
+    return max(5.0, float(seconds))
+
+
+def _retry_kind(error: Exception) -> str | None:
+    """Classify a permitted retry: ``rate`` only with a trustworthy signal."""
+    status = getattr(error, "status_code", None)
     try:
         from openai import APITimeoutError, InternalServerError, RateLimitError
 
-        if isinstance(error, (APITimeoutError, RateLimitError, TimeoutError)):
-            return True
-        if isinstance(error, InternalServerError):
-            return getattr(error, "status_code", None) == 503
-        return False
+        if isinstance(error, (APITimeoutError, TimeoutError)):
+            return "transient"
+        if isinstance(error, RateLimitError) or status == 429:
+            return "rate" if _retry_after_seconds(error) is not None else None
+        if isinstance(error, InternalServerError) and status == 503:
+            return "transient"
+        return None
     except ImportError:
         name = type(error).__name__
-        status = getattr(error, "status_code", None)
-        if isinstance(error, TimeoutError) or name in {"APITimeoutError", "RateLimitError"}:
-            return True
+        if isinstance(error, TimeoutError) or name == "APITimeoutError":
+            return "transient"
+        if name == "RateLimitError" or status == 429:
+            return "rate" if _retry_after_seconds(error) is not None else None
         if name == "InternalServerError" and status == 503:
-            return True
-        return False
+            return "transient"
+        return None
 
 
 class _Budget:
-    def __init__(self, client, *, calls, seconds, spacing, rate_limiter=None, ledger=None, run_id=None):
+    """Single transport guard: cadence, deadline, retry and bounded telemetry."""
+
+    def __init__(self, client, *, calls, seconds, spacing, rate_limiter=None, ledger=None, run_id=None, tpm=None):
         self.client = client
         self.max_calls = calls
         self.rate_limiter = rate_limiter
         self.ledger = ledger
         self.run_id = run_id
+        self.tpm = tpm if isinstance(tpm, int) and tpm > 0 else None
         start = self._now()
         self.deadline = start + seconds
         self.spacing = spacing
         self.next_start = start
         self.calls = 0
+        self.logical_requests = 0
+        self.api_errors = 0
+        self.output_errors = 0
         self.attempts = []
         self.reason = None
         self.stage = "provider_request"
@@ -166,6 +225,15 @@ class _Budget:
         self.diagnostic = None
         self.tokens_reported = None
         self.response_format = None
+        self._pending_bytes = 0
+        self._bytes_window: list[tuple[float, int]] = []
+        self.usage = {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "attempts_with_usage": 0,
+            "attempts_without_usage": 0,
+        }
 
     def _now(self) -> float:
         if self.rate_limiter is not None:
@@ -180,21 +248,78 @@ class _Budget:
         else:
             time.sleep(delay)
 
+    def _prune_bytes(self, now: float) -> None:
+        self._bytes_window = [
+            (moment, size) for moment, size in self._bytes_window if now - moment < VOLUME_WINDOW_SECONDS
+        ]
+
+    def _await_volume(self, size: int) -> None:
+        """Conservative bytes-per-minute proxy; never a token estimate."""
+        if self.tpm is None:
+            return
+        cap = int(self.tpm * 0.8)
+        if cap <= 0:
+            raise PayloadLimitError("volume_cap_unavailable")
+        if size > cap:
+            raise PayloadLimitError("payload_exceeds_volume_window")
+        while True:
+            now = self._now()
+            self._prune_bytes(now)
+            total = sum(window_size for _, window_size in self._bytes_window) + size
+            if total <= cap:
+                return
+            wait = VOLUME_WINDOW_SECONDS - (now - self._bytes_window[0][0])
+            if wait <= 0:
+                self._bytes_window.pop(0)
+                continue
+            if now + wait >= self.deadline:
+                raise PayloadLimitError("volume_wait_exceeds_deadline")
+            self._sleep(wait)
+
     def create(self, **kwargs):
         self.stage = "provider_request"
         self.http_status = None
         if self.response_format is not None and "response_format" not in kwargs:
             kwargs = {**kwargs, "response_format": self.response_format}
+        payload_size = _payload_bytes(kwargs)
+        if payload_size > MAX_PAYLOAD_BYTES:
+            raise PayloadLimitError("payload_too_large")
+        self._await_volume(payload_size)
+        self._pending_bytes = payload_size
+        self.logical_requests += 1
         response = self._request_with_backoff(kwargs)
         self.stage = "provider_response"
         self.http_status = response.status_code
         parsed = response.parse()
-        usage = getattr(parsed, "usage", None)
-        if usage is not None:
-            total = getattr(usage, "total_tokens", None)
-            if type(total) is int and total >= 0:
-                self.tokens_reported = (self.tokens_reported or 0) + total
+        self._record_usage(parsed)
         return parsed
+
+    def _record_usage(self, parsed) -> None:
+        if not self.attempts:
+            return
+        record = self.attempts[-1]
+        usage = getattr(parsed, "usage", None)
+        choices = getattr(parsed, "choices", None)
+        if choices:
+            record["finish_reason"] = getattr(choices[0], "finish_reason", None)
+        if usage is None:
+            record["usage"] = None
+            record["usage_missing"] = True
+            self.usage["attempts_without_usage"] += 1
+            return
+        values = {
+            "input_tokens": getattr(usage, "prompt_tokens", None),
+            "output_tokens": getattr(usage, "completion_tokens", None),
+            "total_tokens": getattr(usage, "total_tokens", None),
+        }
+        record["usage"] = values
+        record["usage_missing"] = False
+        self.usage["attempts_with_usage"] += 1
+        for key, value in values.items():
+            if type(value) is int and value >= 0:
+                self.usage[key] += value
+        if type(values["total_tokens"]) is int and values["total_tokens"] >= 0:
+            self.tokens_reported = (self.tokens_reported or 0) + values["total_tokens"]
 
     def _limit(self):
         now = self._now()
@@ -234,6 +359,7 @@ class _Budget:
                 raise TimeoutError(self.reason)
             self.next_start = now + self.spacing
         self.calls += 1
+        self._bytes_window.append((now, self._pending_bytes))
         status = None
         error_type = None
         attempt_id = None
@@ -243,7 +369,7 @@ class _Budget:
                 attempt_index=self.calls,
                 phase=self.stage,
                 model=str(kwargs.get("model")),
-                payload_bytes=len(json.dumps(kwargs, ensure_ascii=False, default=str).encode("utf-8")),
+                payload_bytes=self._pending_bytes,
             )
         try:
             timeout = min(_ATTEMPT_TIMEOUT_SECONDS, self.deadline - now)
@@ -254,12 +380,21 @@ class _Budget:
         except Exception as exc:
             status = getattr(exc, "status_code", None)
             error_type = type(exc).__name__
+            self.api_errors += 1
             raise
         finally:
             self.attempts.append({
                 "duration_s": round(self._now() - now, 3),
                 "error_type": error_type,
                 "http_status": status if type(status) is int else None,
+                "phase": self.stage,
+                "attempt_index": self.calls,
+                "logical_index": self.logical_requests,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "payload_bytes": self._pending_bytes,
+                "finish_reason": None,
+                "usage": None,
+                "usage_missing": None,
             })
             if attempt_id is not None:
                 try:
@@ -273,22 +408,34 @@ class _Budget:
                     pass
 
     def _request_with_backoff(self, kwargs):
-        for retry_index in range(len(_BACKOFF_SECONDS) + 1):
+        """One retry per logical request for permitted cases; at most two per run."""
+        transport_retries = 0
+        rate_retries = 0
+        while True:
             try:
                 return self._attempt(kwargs)
             except Exception as error:
-                if not _is_retryable_provider_error(error):
+                kind = _retry_kind(error)
+                if kind is None:
                     raise
-                if self._now() >= self.deadline:
+                if kind == "rate":
+                    rate_retries += 1
+                    if rate_retries > 1:
+                        raise
+                    delay = _retry_after_seconds(error) or 5.0
+                else:
+                    delay = _BACKOFF_SECONDS[min(transport_retries, len(_BACKOFF_SECONDS) - 1)]
+                transport_retries += 1
+                if transport_retries > 2:
+                    raise
+                now = self._now()
+                if now + delay >= self.deadline:
                     self.reason = CloseReason.TIME_LIMIT
                     raise
-                if retry_index == len(_BACKOFF_SECONDS):
-                    raise
-                delay = _BACKOFF_SECONDS[retry_index]
                 if self.rate_limiter is not None:
                     self.rate_limiter.schedule_backoff(delay)
                 else:
-                    self.next_start = max(self.next_start, self._now() + delay)
+                    self.next_start = max(self.next_start, now + delay)
                 self.reason = self._limit()
                 if self.reason is not None:
                     raise
@@ -320,7 +467,11 @@ def _complete_with_backend(backend, budget: _Budget, system: str, payload: str, 
     finally:
         budget.response_format = previous_format
     budget.stage = "provider_response"
-    return _completion_text(answer)
+    try:
+        return _completion_text(answer)
+    except EmptyCompletionError:
+        budget.output_errors += 1
+        raise
 
 
 def _completion_text(answer) -> str:
@@ -332,6 +483,9 @@ def _completion_text(answer) -> str:
 
 
 def _make_budget(client, config: dict) -> _Budget:
+    model = config.get("model")
+    if model != "gemini-3.1-flash-lite":
+        raise ValueError("Only the ratified Gemini model is admitted")
     spacing_cfg = config.get("project_rate_limit_candidate") or {}
     min_spacing = spacing_cfg.get("min_request_spacing_seconds", config.get("min_request_spacing_seconds", 5))
     return _Budget(
@@ -342,6 +496,7 @@ def _make_budget(client, config: dict) -> _Budget:
         rate_limiter=config.get("rate_limiter"),
         ledger=config.get("ledger"),
         run_id=config.get("run_id"),
+        tpm=config.get("tpm"),
     )
 
 
@@ -417,6 +572,7 @@ def audit_proposal(draft, task, evidence, *, config, budget):
     try:
         review = json.loads(text, object_pairs_hook=_audit_object, parse_constant=_reject_audit_constant)
     except json.JSONDecodeError:
+        budget.output_errors += 1
         raise SemanticAuditOutputError("invalid_json") from None
     budget.stage = "audit_schema"
     findings = review.get("findings") if isinstance(review, dict) else None
@@ -427,6 +583,7 @@ def audit_proposal(draft, task, evidence, *, config, budget):
         or finding["severity"] not in _AUDIT_SEVERITIES
         for finding in findings
     ):
+        budget.output_errors += 1
         raise SemanticAuditOutputError("invalid_schema")
     return review
 
@@ -454,6 +611,8 @@ def specify_task(request, *, config, client):
         budget.stage = "task_specification_decode"
         result = parse_task_spec(text)
     except Exception as exc:
+        if budget.http_status == 200 and not isinstance(exc, TimeoutError):
+            budget.output_errors += 1
         budget.diagnostic = _capture_diagnostic(budget, exc, phase="task_specification", role="task_specifier")
         return None, budget
 

@@ -53,6 +53,38 @@ def _resolved_results_root(results_root: str | Path | None) -> Path:
     return base.expanduser().resolve()
 
 
+def _live_rate_limiter(session: Any, ledger: Any):
+    """Session-wide pacing that also honours attempts from a previous process."""
+    from src.evaluation import SharedRateLimiter
+    from src.operation import WINDOW_HOURS, utcnow
+
+    rpm = min(12, int(session.rpm))
+    limiter = SharedRateLimiter(
+        max_rpm=rpm,
+        min_spacing_s=max(5.0, 60.0 / float(rpm)),
+    )
+    now_utc = utcnow()
+    now_mono = float(limiter.clock())
+    recent: list[float] = []
+    for entry in ledger.load()["entries"]:
+        try:
+            moment = _timestamp(entry)
+        except (TypeError, ValueError):
+            continue
+        offset = (now_utc - moment).total_seconds()
+        if 0 <= offset < WINDOW_HOURS * 3600 and offset < 60:
+            recent.append(now_mono - offset)
+    for moment in sorted(recent):
+        limiter.record_call(moment)
+    return limiter
+
+
+def _timestamp(entry: dict):
+    from datetime import datetime
+
+    return datetime.fromisoformat(str(entry.get("timestamp")).replace("Z", "+00:00"))
+
+
 def _atomic_write_text(path: Path, text: str) -> None:
     tmp = path.with_name(f".{path.name}.tmp")
     try:
@@ -105,6 +137,7 @@ def _run_and_persist(
     client: Any,
     ledger: Any = None,
     admission: Any = None,
+    live_session: Any = None,
 ) -> dict:
     run_dir = base / run_id
     if run_dir.resolve().parent != base:
@@ -112,6 +145,9 @@ def _run_and_persist(
     run_config = {**(config or {}), "client": client, "run_id": run_id, "results_dir": str(run_dir)}
     if ledger is not None:
         run_config["ledger"] = ledger
+        if live_session is not None:
+            run_config.setdefault("rate_limiter", _live_rate_limiter(live_session, ledger))
+            run_config.setdefault("tpm", int(live_session.tpm))
     directory_error = None
     if base.exists() and not base.is_dir():
         directory_error = "directory_unavailable:NotADirectory"
@@ -177,5 +213,6 @@ def execute_request(
             client=client,
             ledger=active_ledger,
             admission=decision,
+            live_session=live_session,
         )
 

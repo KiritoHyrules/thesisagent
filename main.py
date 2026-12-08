@@ -18,13 +18,15 @@ from src.run_service import PersistenceError, execute_request
 
 
 def _build_client():
-    api_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY")
-    base_url = os.getenv("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
+    api_key = os.getenv("LLM_API_KEY")
     if not api_key:
         return None
     from openai import OpenAI
 
-    return OpenAI(api_key=api_key, base_url=base_url)
+    from src.m01 import BASE_URL
+
+    # The host is fixed to the ratified endpoint; no user or env override.
+    return OpenAI(api_key=api_key, base_url=BASE_URL)
 
 
 def _split_csv(value):

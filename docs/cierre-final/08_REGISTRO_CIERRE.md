@@ -6,14 +6,14 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-03 en curso; CF-03.4 done → CF-03.5 (transporte y telemetría bounded)
-- Última microtarea verificada: CF-03.4 (O01, O02, O03)
+- Tarjeta activa / microtarea: CF-03 en curso; CF-03.5 done → CF-03.6 (modo local y contingencia sin API)
+- Última microtarea verificada: CF-03.5 (R12, R13, O04, O05, O06, O07, O09)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-03.5 → R12, R13, O04, O05, O06, O07, O09
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 186 tests`, OK
-- Evidencia sanitizada (ruta y versión): `src/operation.py`, `src/run_service.py`, `src/m01.py`, `tests/test_cf03_operation.py`
-- Siguiente acción exacta: `foco.py show CF-03.5` y leer sus 3 partes
-- Bloqueo / acción humana / trabajo independiente habilitado: preflight vivo real requiere a Alex; resto offline
+- Contrato / IDs aplicables: CF-03.6 → O08, O12
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 198 tests`, OK
+- Evidencia sanitizada (ruta y versión): `src/m01.py`, `src/pipeline.py`, `src/run_service.py`, `src/request_adapter.py`, `tests/test_cf03_transport.py`
+- Siguiente acción exacta: `foco.py show CF-03.6` y leer su parte
+- Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
 - G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
@@ -134,6 +134,16 @@ Siguiente acción / responsable:
 - **Criterios cubiertos:** O01, O02, O03.
 - **Limitación:** el preflight real contra AI Studio y la cuota efectiva requieren a Alex; aquí se verifican con reloj/transporte simulados. La ruta del ledger no se versiona.
 - **Siguiente acción:** CF-03.5.
+
+### CF-03.5 — Transporte y telemetría bounded (Done)
+- **Estado:** Done (R12, R13, O04, O05, O06, O07, O09). 2026-12-08.
+- **Retry único:** `_Budget._request_with_backoff` es la única puerta. Timeout y 503 reintentan con backoff (5, 10) y máximo 2 por run; 429 **solo** reintenta con `Retry-After` fiable (≥5 s, dentro del deadline), máximo 1; 401/403/400/404, TLS, DNS, formato inválido, payload o admisión no reintentan ni envían. `max_retries=0` del SDK se mantiene.
+- **Telemetría:** por intento se registra fase, índices lógico/transporte, duración, timestamp, HTTP, clase de error, `finish_reason`, bytes de cuerpo y uso del SDK; el resumen añade `provider_attempts`, `logical_requests`, `retry_attempts`, `api_errors`, `output_errors`, `attempts_without_usage`, `usage_report`, tokens de entrada/salida/total conocidos y `wall_overrun_s`. `retries` deja de derivarse de `len(attempts) − llm_calls`.
+- **Guardas de volumen:** consulta ≤16 KiB UTF-8, cuerpo serializado ≤64 KiB por intento y proxy de bytes en 60 s ≤ `floor(0.8·TPM)`; si no cabe o la espera supera el deadline, se cierra sin HTTP ni truncamiento silencioso.
+- **Allowlist y cadencia:** host fijo al endpoint ratificado (ignora `LLM_BASE_URL`), modelo ratificado obligatorio antes de crear presupuesto, y limitador de sesión `min(12, RPM)` con separación `max(5, 60/RPM)` sembrado con los intentos recientes del ledger (incluye reinicios).
+- **Comando de prueba:** `tests.test_cf03_transport` → 12 OK; suite completa `Ran 198 tests`, OK.
+- **Limitación:** el ledger guarda estado técnico del intento, no el desglose de tokens (sí en `RunResult.attempts`); el uso real y la cuota siguen siendo del proveedor.
+- **Siguiente acción:** CF-03.6.
 
 ## Decisiones y desviaciones
 

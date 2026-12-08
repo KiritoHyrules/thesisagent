@@ -214,10 +214,10 @@ class FrameworkTests(unittest.TestCase):
         self.assertEqual([t for t, _ in calls], [0, 5, 35, 46, 51, 56, 61, 66])
         self.assertEqual(flight_timeouts, [{25}] * 8)
         self.assertEqual(len(result["attempts"]), 8)
-        self.assertEqual(result["attempts"][1:3], [
-            {"duration_s": 25, "error_type": "APITimeoutError", "http_status": None},
-            {"duration_s": 1, "error_type": "InternalServerError", "http_status": 503},
-        ])
+        self.assertEqual(
+            [(a["duration_s"], a["error_type"], a["http_status"]) for a in result["attempts"][1:3]],
+            [(25, "APITimeoutError", None), (1, "InternalServerError", 503)],
+        )
         self.assertNotIn("diagnostic", result)
 
     def test_timeout_distinguishes_retry_exhaustion_from_global_deadline(self):

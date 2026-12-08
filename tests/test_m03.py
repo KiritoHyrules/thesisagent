@@ -13,6 +13,7 @@ class _FallbackRateLimitError(Exception):
     def __init__(self, message: str = "rate limited", status_code: int = 429):
         super().__init__(message)
         self.status_code = status_code
+        self.response = types.SimpleNamespace(headers={"retry-after": "5"})
 
 
 _FallbackRateLimitError.__name__ = "RateLimitError"
@@ -25,7 +26,12 @@ def _make_rate_limit_error(message: str = "rate limited") -> Exception:
         from openai import RateLimitError as OpenAIRateLimitError
 
         req = httpx.Request("POST", f"{BASE_URL}chat/completions")
-        resp = httpx.Response(429, request=req, json={"error": {"message": message}})
+        resp = httpx.Response(
+            429,
+            request=req,
+            headers={"retry-after": "5"},
+            json={"error": {"message": message}},
+        )
         return OpenAIRateLimitError(message, response=resp, body={"error": {"message": message}})
     except ImportError:
         return _FallbackRateLimitError(message, status_code=429)
@@ -147,6 +153,7 @@ class M03Tests(unittest.TestCase):
             def __init__(self):
                 super().__init__("rl")
                 self.status_code = 429
+                self.response = types.SimpleNamespace(headers={"retry-after": "5"})
 
         fake_openai = types.SimpleNamespace(
             APITimeoutError=_MockAPITimeoutError,

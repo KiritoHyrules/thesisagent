@@ -1467,8 +1467,27 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     )
 
     elapsed_s = round(max(0.0, time.monotonic() - started_at), 4)
-    api_errors = sum(1 for a in attempts if isinstance(a, dict) and a.get("error_type") is not None)
-    retries = max(0, len(attempts) - llm_calls) if attempts else 0
+    logical_requests = getattr(budget, "logical_requests", llm_calls) if budget is not None else llm_calls
+    retries = max(0, len(attempts) - logical_requests) if attempts else 0
+    usage = getattr(
+        budget,
+        "usage",
+        {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+         "attempts_with_usage": 0, "attempts_without_usage": 0},
+    )
+    if budget is not None:
+        api_errors = budget.api_errors
+        output_errors = budget.output_errors
+    else:
+        api_errors = sum(1 for a in attempts if isinstance(a, dict) and a.get("error_type") is not None)
+        output_errors = 0
+    if usage["attempts_with_usage"] and not usage["attempts_without_usage"]:
+        usage_report = "complete"
+    elif usage["attempts_with_usage"]:
+        usage_report = "partial"
+    else:
+        usage_report = "unknown"
+    wall_overrun = round(max(0.0, elapsed_s - float(config.get("max_seconds") or elapsed_s)), 4)
 
     _emit_trace(
         stage="pipeline",
@@ -1518,10 +1537,19 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "metrics": {
             "elapsed_s": elapsed_s,
             "llm_calls": llm_calls,
+            "provider_attempts": llm_calls,
+            "logical_requests": logical_requests,
+            "retry_attempts": retries,
             "tokens_reported": tokens_reported,
             "sessions": sessions_executed,
             "retries": retries,
             "api_errors": api_errors,
+            "output_errors": output_errors,
+            "attempts_without_usage": usage["attempts_without_usage"],
+            "usage_report": usage_report,
+            "input_tokens_reported": usage["input_tokens"],
+            "output_tokens_reported": usage["output_tokens"],
+            "wall_overrun_s": wall_overrun,
             "close_reason": close_reason,
             "max_calls": config.get("max_calls"),
             "max_seconds": config.get("max_seconds"),
