@@ -27,10 +27,6 @@ NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
 def make_session(**overrides):
     values = {
         "model": "gemini-3.1-flash-lite",
-        "rpm": 15,
-        "tpm": 250000,
-        "daily_margin": 23,
-        "authorized_attempts": 18,
         "free_tier_confirmed": True,
         "consent_accepted": True,
         "now": NOW,
@@ -40,18 +36,16 @@ def make_session(**overrides):
 
 
 class SessionConfigTests(unittest.TestCase):
-    def test_invalid_configurations_are_rejected(self):
-        cases = {
+    def test_only_model_and_two_confirmations_are_required(self):
+        session = make_session()
+        self.assertEqual(session.model, "gemini-3.1-flash-lite")
+        self.assertTrue(session.free_tier_confirmed)
+        self.assertTrue(session.consent_accepted)
+        for name, override in {
             "model": {"model": "gpt-4o"},
             "free tier": {"free_tier_confirmed": False},
             "consent": {"consent_accepted": False},
-            "rpm": {"rpm": 0},
-            "tpm": {"tpm": True},
-            "margin": {"daily_margin": -1},
-            "authorization low": {"authorized_attempts": 0},
-            "authorization high": {"authorized_attempts": 19},
-        }
-        for name, override in cases.items():
+        }.items():
             with self.subTest(name=name), self.assertRaises(OperationError):
                 make_session(**override)
 
@@ -62,35 +56,53 @@ class AdmissionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.ledger = Ledger(Path(self.temp.name) / "ledger.json")
 
-    def test_margin_thresholds(self):
-        self.assertFalse(evaluate_admission(make_session(daily_margin=20), self.ledger, NOW).allowed)
-        twenty = evaluate_admission(make_session(daily_margin=20), self.ledger, NOW)
-        self.assertEqual((twenty.margin_cap, twenty.reason), (16, "insufficient_margin"))
-        twenty_three = evaluate_admission(make_session(daily_margin=23), self.ledger, NOW)
-        self.assertTrue(twenty_three.allowed)
-        self.assertGreaterEqual(twenty_three.margin_cap, 18)
-
-    def test_unknown_margin_and_expired_confirmation_block(self):
-        self.assertEqual(evaluate_admission(make_session(daily_margin=None), self.ledger, NOW).reason, "margin_unknown")
-        expired = NOW + timedelta(hours=25)
-        self.assertEqual(evaluate_admission(make_session(), self.ledger, expired).reason, "confirmation_expired")
-
-    def test_local_window_and_authorization_are_both_required(self):
-        for index in range(19):
+    def reserve(self, count, start=0, run_prefix="PREV"):
+        for index in range(start, start + count):
             self.ledger.reserve(
-                run_id=f"PREV{index}", attempt_index=1, phase="provider_request",
+                run_id=f"{run_prefix}{index}", attempt_index=1, phase="provider_request",
                 model="gemini-3.1-flash-lite", payload_bytes=10, now=NOW - timedelta(hours=1),
             )
-        decision = evaluate_admission(make_session(), self.ledger, NOW)
-        self.assertEqual((decision.local_window_remaining, decision.reason), (17, "insufficient_margin"))
 
-        other = Ledger(Path(self.temp.name) / "ledger2.json")
-        other.reserve(
-            run_id="CONSUMED", attempt_index=1, phase="provider_request",
-            model="gemini-3.1-flash-lite", payload_bytes=10, now=NOW - timedelta(minutes=5),
+    def test_session_allows_a_run_without_numeric_authorization(self):
+        decision = evaluate_admission(make_session(), self.ledger, NOW)
+        self.assertTrue(decision.allowed)
+        self.assertEqual((decision.local_window_remaining, decision.attempt_budget), (36, 18))
+
+    def test_reduced_but_useful_budget_is_allowed(self):
+        self.reserve(20)
+        decision = evaluate_admission(make_session(), self.ledger, NOW)
+        self.assertTrue(decision.allowed)
+        self.assertEqual((decision.local_window_remaining, decision.attempt_budget), (16, 16))
+
+    def test_local_window_exhaustion_blocks_without_reauthorization(self):
+        self.reserve(34)
+        decision = evaluate_admission(make_session(), self.ledger, NOW)
+        self.assertFalse(decision.allowed)
+        self.assertEqual((decision.local_window_remaining, decision.reason), (2, "local_budget_exhausted"))
+
+    def test_multiple_consecutive_investigations_reuse_the_session(self):
+        for used in (9, 9, 9):
+            decision = evaluate_admission(make_session(), self.ledger, NOW)
+            self.assertTrue(decision.allowed)
+            self.assertEqual(decision.attempt_budget, min(18, 36 - used))
+            self.reserve(used, start=36 - used)
+        reduced = evaluate_admission(make_session(), self.ledger, NOW)
+        self.assertTrue(reduced.allowed)
+        self.assertEqual(reduced.attempt_budget, 9)
+        self.reserve(7, start=27)
+        blocked = evaluate_admission(make_session(), self.ledger, NOW)
+        self.assertFalse(blocked.allowed)
+        self.assertEqual(blocked.reason, "local_budget_exhausted")
+
+    def test_unconfirmed_session_is_blocked(self):
+        unconfirmed = SessionConfig(
+            model="gemini-3.1-flash-lite",
+            confirmed_at=NOW,
+            free_tier_confirmed=False,
+            consent_accepted=True,
         )
-        consumed = make_session(now=NOW - timedelta(hours=1))
-        self.assertEqual(evaluate_admission(consumed, other, NOW).reason, "insufficient_authorization")
+        decision = evaluate_admission(unconfirmed, self.ledger, NOW)
+        self.assertEqual(decision.reason, "session_not_confirmed")
 
 
 class LedgerTests(unittest.TestCase):
@@ -228,21 +240,22 @@ class ServiceAdmissionTests(unittest.TestCase):
         calls = []
         return calls
 
-    def test_live_without_session_or_with_small_margin_never_calls_http(self):
+    def test_live_without_session_or_with_exhausted_local_budget_never_calls_http(self):
         request = build_request("analítica", request_id="LIVE_BLOCK")
         from src.operation import AdmissionError
 
         with self.assertRaises(AdmissionError):
             execute_request(request, client=object(), results_root=self.results, ledger=self.ledger)
 
-        class Exploding:
-            def __getattr__(self, name):
-                raise AssertionError("no HTTP allowed")
-
+        for index in range(34):
+            self.ledger.reserve(
+                run_id=f"FILL{index}", attempt_index=1, phase="provider_request",
+                model="gemini-3.1-flash-lite", payload_bytes=10,
+            )
         with self.assertRaises(AdmissionError):
             execute_request(
-                request, client=Exploding(), results_root=self.results,
-                ledger=self.ledger, live_session=make_session(daily_margin=20),
+                request, client=object(), results_root=self.results,
+                ledger=self.ledger, live_session=make_session(),
             )
         self.assertFalse((self.results).exists())
 
@@ -278,7 +291,7 @@ class ServiceAdmissionTests(unittest.TestCase):
                 client=client,
                 results_root=self.results,
                 ledger=self.ledger,
-                live_session=make_session(daily_margin=23),
+                live_session=make_session(),
                 config={"data_engine": _StubEngine()},
             )
         self.assertEqual(len(calls), 1)
@@ -288,6 +301,41 @@ class ServiceAdmissionTests(unittest.TestCase):
         self.assertEqual(entries[0]["run_id"], "LIVE_OK")
         self.assertEqual(entries[0]["egress"], "ok")
         self.assertNotIn("query", {k for entry in entries for k in entry})
+
+    def test_two_consecutive_runs_reuse_the_same_session_and_ledger(self):
+        import httpx
+        from openai import OpenAI
+        from src.m01 import BASE_URL
+
+        def handler(request):
+            return httpx.Response(
+                200,
+                json={
+                    "id": "offline", "object": "chat.completion", "created": 0,
+                    "model": "gemini-3.1-flash-lite",
+                    "choices": [{"index": 0, "finish_reason": "stop",
+                                 "message": {"role": "assistant", "content":
+                                             '{"research_interest":"traffic","scope":"public",'
+                                             '"unknowns":[],"clarification_questions":["¿Qué distrito?"]}'}}],
+                },
+            )
+
+        with OpenAI(api_key="synthetic", base_url=BASE_URL, max_retries=0,
+                    http_client=httpx.Client(transport=httpx.MockTransport(handler))) as client:
+            first = execute_request(
+                build_request("analítica", request_id="LIVE_1"),
+                client=client, results_root=self.results, ledger=self.ledger,
+                live_session=make_session(), config={"data_engine": _StubEngine()},
+            )
+            second = execute_request(
+                build_request("analítica", request_id="LIVE_2"),
+                client=client, results_root=self.results, ledger=self.ledger,
+                live_session=make_session(), config={"data_engine": _StubEngine()},
+            )
+        self.assertTrue(first["admission"]["allowed"])
+        self.assertTrue(second["admission"]["allowed"])
+        self.assertNotEqual(first["storage"]["run_dir"], second["storage"]["run_dir"])
+        self.assertEqual(len(self.ledger.load()["entries"]), 2)
 
     def test_canary_key_never_reaches_artifacts_or_the_ledger(self):
         import httpx
@@ -308,7 +356,7 @@ class ServiceAdmissionTests(unittest.TestCase):
                 client=client,
                 results_root=self.results,
                 ledger=self.ledger,
-                live_session=make_session(daily_margin=23),
+                live_session=make_session(),
                 config={"data_engine": _StubEngine()},
             )
         run_dir = Path(result["storage"]["run_dir"])

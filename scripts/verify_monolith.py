@@ -25,14 +25,14 @@ if str(ROOT) not in sys.path:
 MODULES = (
     "agents", "data_engine", "request_adapter", "research_lines", "validation",
     "evaluation", "m01", "m02_evidence", "grounding_agent", "pipeline", "m03",
-    "operation", "local_explore", "run_service", "gui", "__init__",
+    "operation", "session_store", "local_explore", "run_service", "gui", "__init__",
 )
 PRODUCT_TESTS = (
     "test_data_engine", "test_evaluation", "test_m01_frameworks", "test_m01_session",
     "test_m02_evidence", "test_m03", "test_pipeline", "test_validation",
     "test_cf02_diagnostics", "test_cf02_request", "test_cf03_run_service",
     "test_cf03_grounding", "test_cf03_integration", "test_cf03_operation",
-    "test_cf03_transport", "test_cf03_local", "test_cf04_gui",
+    "test_cf03_transport", "test_cf03_local", "test_cf04_gui", "test_session_store",
 )
 
 _SHIM = "import sys\nimport main\nsys.modules[__name__] = main\n"

@@ -50,43 +50,27 @@ def build_parser():
     parser.add_argument("--data-access", help="declaración de acceso a datos")
     parser.add_argument("--request-id", help="identificador reproducible para la ejecución")
     live = parser.add_argument_group("sesión viva (Gemini Free Tier; sin clave en argumentos)")
-    live.add_argument("--live", action="store_true", help="habilita una ejecución real tras el preflight")
+    live.add_argument("--live", action="store_true", help="habilita una ejecución real con tu clave")
     live.add_argument("--free-tier-confirmed", action="store_true", help="confirmaste plan Free Tier sin facturación")
     live.add_argument("--consent", action="store_true", help="aceptas enviar la consulta a Google")
-    live.add_argument("--margin", help="margen diario conservador R verificado en AI Studio")
-    live.add_argument("--rpm", help="RPM efectivo declarado")
-    live.add_argument("--tpm", help="TPM efectivo declarado")
-    live.add_argument("--authorize", help="nuevos intentos autorizados para esta sesión (máximo 18)")
     live.add_argument("--ledger", help="ruta del ledger local de intentos")
     return parser
 
 
 def _build_live_session(args):
+    from src import session_store
     from src.operation import SessionConfig
 
-    missing = [
-        flag
-        for flag, value in (
-            ("--free-tier-confirmed", args.free_tier_confirmed),
-            ("--consent", args.consent),
-            ("--margin", args.margin),
-            ("--rpm", args.rpm),
-            ("--tpm", args.tpm),
-            ("--authorize", args.authorize),
+    if args.free_tier_confirmed and args.consent:
+        return SessionConfig.create(
+            model=os.getenv("THESISAGENT_MODEL", "gemini-3.1-flash-lite"),
+            free_tier_confirmed=True,
+            consent_accepted=True,
         )
-        if not value and value is not False
-    ]
-    if missing:
-        raise ValueError(f"faltan datos del preflight: {', '.join(missing)}")
-    return SessionConfig.from_form(
-        model=os.getenv("THESISAGENT_MODEL", "gemini-3.1-flash-lite"),
-        rpm=args.rpm,
-        tpm=args.tpm,
-        daily_margin=args.margin,
-        authorized_attempts=args.authorize,
-        free_tier_confirmed=args.free_tier_confirmed,
-        consent_accepted=args.consent,
-    )
+    stored, _key, _error = session_store.load()
+    if stored:
+        return session_store.session_from_config(stored)
+    raise ValueError("confirma Free Tier y el tratamiento de datos una vez con la GUI o los flags --free-tier-confirmed y --consent")
 
 
 def run_cli(argv=None):

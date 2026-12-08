@@ -49,12 +49,14 @@ MODULES = [
      "run_with_budget: cierre por tiempo/intentos y error explícito."),
     ("operation", "FASE 8B - Preflight vivo y ledger local",
      "SessionConfig, evaluate_admission, Ledger: 18/36, consentimiento y locks del SO."),
+    ("session_store", "FASE 8B2 - Persistencia de configuración y clave opcional",
+     "load, save, clear_key, delete: config no sensible entre reinicios y clave solo vía DPAPI."),
     ("local_explore", "FASE 8C - Exploración local sin IA generativa",
      "explore, export_markdown: mismo motor, sin cliente, propuesta ni dictamen."),
     ("run_service", "FASE 8D - Servicio de ejecución y persistencia",
      "execute_request, execute_local: una frontera CLI/GUI y artefactos por ejecución."),
     ("gui", "FASE 8E - Interfaz gráfica Tkinter/ttk",
-     "App, launch: presentación sobre el servicio; sin red al abrir; clave solo en memoria."),
+     "App, launch: presentación sobre el servicio; sin red al abrir; clave en memoria o DPAPI."),
 ]
 
 EVAL_RENAMES = {
@@ -122,6 +124,9 @@ import sys
 # Alias del propio módulo: las delegaciones internas hacia la capa de validación
 # se escribieron como ``validation_module.validate_proposal``.
 validation_module = sys.modules[__name__]
+# Persistencia de sesión importada como módulo en la fuente modular; en el
+# monolito aplanado sus funciones viven en este mismo módulo.
+session_store = sys.modules[__name__]
 '''
 
 

@@ -911,6 +911,12 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         if extra:
             event.update(extra)
         trace_events.append(event)
+        observer = config.get("trace_observer")
+        if callable(observer):
+            try:
+                observer(dict(event))
+            except Exception:  # noqa: BLE001
+                pass
 
     def _emit_turn_records(records: list[dict], session_id: str) -> None:
         for idx, rec in enumerate(records, 1):

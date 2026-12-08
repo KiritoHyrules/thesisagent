@@ -31,7 +31,7 @@ def _completion(content="ok", usage=None, finish_reason="stop"):
 
 
 class TransportHarness(unittest.TestCase):
-    def build(self, responses, *, calls=4, seconds=60, tpm=None):
+    def build(self, responses, *, calls=4, seconds=60, volume_bytes_per_minute=None):
         self.now = [0.0]
         self.requests = []
         pending = iter(responses)
@@ -55,7 +55,7 @@ class TransportHarness(unittest.TestCase):
             clock=lambda: self.now[0],
             sleep_fn=lambda delay: self.now.__setitem__(0, self.now[0] + delay),
         )
-        return _Budget(client, calls=calls, seconds=seconds, spacing=5, rate_limiter=limiter, tpm=tpm)
+        return _Budget(client, calls=calls, seconds=seconds, spacing=5, rate_limiter=limiter, volume_bytes_per_minute=volume_bytes_per_minute)
 
     def create(self, budget, content="hi"):
         with patch("src.m01.time.monotonic", side_effect=lambda: self.now[0]), patch(
@@ -108,7 +108,7 @@ class VolumeGuardTests(TransportHarness):
         self.assertEqual(self.requests, [])
 
     def test_bytes_window_proxy_blocks_a_second_payload_without_http(self):
-        budget = self.build([_completion(), _completion()], seconds=30, tpm=1000)
+        budget = self.build([_completion(), _completion()], seconds=30, volume_bytes_per_minute=800)
         self.create(budget, content="a" * 500)
         with self.assertRaises(PayloadLimitError):
             self.create(budget, content="b" * 500)
@@ -200,8 +200,7 @@ class AllowlistTests(unittest.TestCase):
                     model=MODEL, payload_bytes=10, now=now,
                 )
             session = SessionConfig.create(
-                model=MODEL, rpm=15, tpm=250000, daily_margin=23, authorized_attempts=18,
-                free_tier_confirmed=True, consent_accepted=True, now=now,
+                model=MODEL, free_tier_confirmed=True, consent_accepted=True, now=now,
             )
             limiter = _live_rate_limiter(session, ledger)
         self.assertEqual(len(limiter.call_timestamps), 3)

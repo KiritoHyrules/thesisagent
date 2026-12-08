@@ -1,9 +1,9 @@
-"""Live-session preflight, admission and the shared attempt ledger (CF-03.4).
+"""Live-session confirmation, local admission and the shared attempt ledger.
 
-Local mode never touches this module's ledger or network. A live run needs an
-explicit session confirmation (free tier, consent, current RPM/TPM, a verified
-daily margin and an authorization of new attempts) and a ledger entry reserved
-*before* each HTTP attempt. Nothing here reads, stores or logs the API key.
+Local mode never touches this module's ledger or network. A live run needs only
+a persisted Free Tier/consent confirmation and an API key held by the caller;
+limits, pacing and retries are managed internally. Nothing here reads, stores or
+logs the API key.
 """
 
 from __future__ import annotations
@@ -21,8 +21,6 @@ RATIFIED_MODEL = "gemini-3.1-flash-lite"
 RUN_ATTEMPT_CAP = 18
 WINDOW_ATTEMPT_CAP = 36
 WINDOW_HOURS = 24
-MARGIN_RATIO = 0.8
-CONFIRMATION_HOURS = 24
 LEDGER_SCHEMA_VERSION = 1
 CLOCK_TOLERANCE_SECONDS = 60
 
@@ -57,34 +55,15 @@ def _parse(value: Any) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
-def _strict_int(value: Any, field: str, *, minimum: int | None = None, allow_none: bool = False) -> int | None:
-    """Parse a form value without weakening the internal integer contract."""
-    if value is None or (isinstance(value, str) and not value.strip()):
-        if allow_none:
-            return None
-        raise OperationError(f"missing_{field}")
-    if isinstance(value, bool):
-        raise OperationError(f"invalid_{field}")
-    if isinstance(value, int):
-        number = value
-    elif isinstance(value, str) and value.strip().isdigit():
-        number = int(value.strip())
-    else:
-        raise OperationError(f"invalid_{field}")
-    if minimum is not None and number < minimum:
-        raise OperationError(f"invalid_{field}")
-    return number
-
-
 @dataclass(frozen=True)
 class SessionConfig:
-    """Non-secret, in-memory confirmation of one live session."""
+    """Non-secret, in-memory confirmation of one live session.
+
+    The student only confirms Free Tier and data treatment. Provider limits and
+    local budgets are managed internally; no numeric quota is requested.
+    """
 
     model: str
-    rpm: int
-    tpm: int
-    daily_margin: int | None
-    authorized_attempts: int
     confirmed_at: datetime
     free_tier_confirmed: bool
     consent_accepted: bool
@@ -94,21 +73,12 @@ class SessionConfig:
         cls,
         *,
         model: str,
-        rpm: Any,
-        tpm: Any,
-        daily_margin: Any,
-        authorized_attempts: Any,
         free_tier_confirmed: bool,
         consent_accepted: bool,
         now: datetime | None = None,
     ) -> "SessionConfig":
-        """Adapter for GUI Entry / CLI text values; the stored object stays typed."""
         return cls.create(
             model=model,
-            rpm=_strict_int(rpm, "rpm", minimum=1),
-            tpm=_strict_int(tpm, "tpm", minimum=1),
-            daily_margin=_strict_int(daily_margin, "daily_margin", minimum=0, allow_none=True),
-            authorized_attempts=_strict_int(authorized_attempts, "authorization", minimum=1),
             free_tier_confirmed=free_tier_confirmed,
             consent_accepted=consent_accepted,
             now=now,
@@ -119,10 +89,6 @@ class SessionConfig:
         cls,
         *,
         model: str,
-        rpm: Any,
-        tpm: Any,
-        daily_margin: Any,
-        authorized_attempts: Any,
         free_tier_confirmed: bool,
         consent_accepted: bool,
         now: datetime | None = None,
@@ -133,26 +99,15 @@ class SessionConfig:
             raise OperationError("free_tier_not_confirmed")
         if consent_accepted is not True:
             raise OperationError("consent_missing")
-        for name, value in (("rpm", rpm), ("tpm", tpm)):
-            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-                raise OperationError(f"invalid_{name}")
-        if daily_margin is not None:
-            if isinstance(daily_margin, bool) or not isinstance(daily_margin, int) or daily_margin < 0:
-                raise OperationError("invalid_daily_margin")
-        if isinstance(authorized_attempts, bool) or not isinstance(authorized_attempts, int):
-            raise OperationError("invalid_authorization")
-        if not 1 <= authorized_attempts <= RUN_ATTEMPT_CAP:
-            raise OperationError("invalid_authorization")
         return cls(
             model=model,
-            rpm=rpm,
-            tpm=tpm,
-            daily_margin=daily_margin,
-            authorized_attempts=authorized_attempts,
             confirmed_at=(now or utcnow()).astimezone(timezone.utc),
             free_tier_confirmed=True,
             consent_accepted=True,
         )
+
+
+MIN_RUN_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -160,33 +115,29 @@ class Admission:
     allowed: bool
     reason: str
     local_window_remaining: int
-    margin_cap: int
-    authorized_remaining: int
-    required: int = RUN_ATTEMPT_CAP
+    attempt_budget: int
 
     def as_dict(self) -> dict:
         return asdict(self)
 
 
 def evaluate_admission(session: SessionConfig, ledger: "Ledger", now: datetime | None = None) -> Admission:
-    """Apply §3.1: L=36-24h, A=min(L, floor(0.8R), remaining authorization)."""
+    """Use the local 36/24h window; adapt each run to the remaining budget.
+
+    No per-session authorization is consumed. A run may start with a reduced
+    budget (at least MIN_RUN_ATTEMPTS) and stops at the local cap; the ledger
+    remains the only consumption record.
+    """
     now = (now or utcnow()).astimezone(timezone.utc)
     used_window = ledger.count_since(now - timedelta(hours=WINDOW_HOURS), now=now)
     local_remaining = max(0, WINDOW_ATTEMPT_CAP - used_window)
-    if now - session.confirmed_at > timedelta(hours=CONFIRMATION_HOURS):
-        return Admission(False, "confirmation_expired", local_remaining, 0, 0)
     if session.model != RATIFIED_MODEL:
-        return Admission(False, "model_not_ratified", local_remaining, 0, 0)
-    if session.daily_margin is None:
-        return Admission(False, "margin_unknown", local_remaining, 0, 0)
-    margin_cap = min(local_remaining, int(session.daily_margin * MARGIN_RATIO))
-    used_authorization = ledger.count_since(session.confirmed_at, now=now)
-    authorized_remaining = max(0, session.authorized_attempts - used_authorization)
-    allowed = margin_cap >= RUN_ATTEMPT_CAP and authorized_remaining >= RUN_ATTEMPT_CAP
-    reason = "admitted" if allowed else (
-        "insufficient_margin" if margin_cap < RUN_ATTEMPT_CAP else "insufficient_authorization"
-    )
-    return Admission(allowed, reason, local_remaining, margin_cap, authorized_remaining)
+        return Admission(False, "model_not_ratified", local_remaining, 0)
+    if not session.free_tier_confirmed or not session.consent_accepted:
+        return Admission(False, "session_not_confirmed", local_remaining, 0)
+    if local_remaining < MIN_RUN_ATTEMPTS:
+        return Admission(False, "local_budget_exhausted", local_remaining, 0)
+    return Admission(True, "admitted", local_remaining, min(RUN_ATTEMPT_CAP, local_remaining))
 
 
 def default_ledger_path() -> Path:

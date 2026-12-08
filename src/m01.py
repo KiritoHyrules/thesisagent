@@ -203,13 +203,15 @@ def _retry_kind(error: Exception) -> str | None:
 class _Budget:
     """Single transport guard: cadence, deadline, retry and bounded telemetry."""
 
-    def __init__(self, client, *, calls, seconds, spacing, rate_limiter=None, ledger=None, run_id=None, tpm=None):
+    def __init__(self, client, *, calls, seconds, spacing, rate_limiter=None, ledger=None, run_id=None, volume_bytes_per_minute=None):
         self.client = client
         self.max_calls = calls
         self.rate_limiter = rate_limiter
         self.ledger = ledger
         self.run_id = run_id
-        self.tpm = tpm if isinstance(tpm, int) and tpm > 0 else None
+        self.volume_bytes_per_minute = (
+            volume_bytes_per_minute if isinstance(volume_bytes_per_minute, int) and volume_bytes_per_minute > 0 else None
+        )
         start = self._now()
         self.deadline = start + seconds
         self.spacing = spacing
@@ -256,9 +258,9 @@ class _Budget:
 
     def _await_volume(self, size: int) -> None:
         """Conservative bytes-per-minute proxy; never a token estimate."""
-        if self.tpm is None:
+        if self.volume_bytes_per_minute is None:
             return
-        cap = int(self.tpm * 0.8)
+        cap = int(self.volume_bytes_per_minute)
         if cap <= 0:
             raise PayloadLimitError("volume_cap_unavailable")
         if size > cap:
@@ -495,7 +497,7 @@ def _make_budget(client, config: dict) -> _Budget:
         rate_limiter=config.get("rate_limiter"),
         ledger=config.get("ledger"),
         run_id=config.get("run_id"),
-        tpm=config.get("tpm"),
+        volume_bytes_per_minute=config.get("volume_bytes_per_minute"),
     )
 
 

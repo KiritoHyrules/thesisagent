@@ -21,6 +21,9 @@ from src.request_adapter import RequestValidationError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_RESULTS_ROOT = PROJECT_ROOT / "results" / "runs"
+LOCAL_VOLUME_BYTES_PER_MINUTE = 256 * 1024
+LOCAL_MAX_RPM = 12
+LOCAL_MIN_SPACING_SECONDS = 5.0
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
@@ -58,10 +61,9 @@ def _live_rate_limiter(session: Any, ledger: Any):
     from src.evaluation import SharedRateLimiter
     from src.operation import WINDOW_HOURS, utcnow
 
-    rpm = min(12, int(session.rpm))
     limiter = SharedRateLimiter(
-        max_rpm=rpm,
-        min_spacing_s=max(5.0, 60.0 / float(rpm)),
+        max_rpm=LOCAL_MAX_RPM,
+        min_spacing_s=LOCAL_MIN_SPACING_SECONDS,
     )
     now_utc = utcnow()
     now_mono = float(limiter.clock())
@@ -192,7 +194,11 @@ def _run_and_persist(
         run_config["ledger"] = ledger
         if live_session is not None:
             run_config.setdefault("rate_limiter", _live_rate_limiter(live_session, ledger))
-            run_config.setdefault("tpm", int(live_session.tpm))
+            run_config["volume_bytes_per_minute"] = LOCAL_VOLUME_BYTES_PER_MINUTE
+            if admission is not None:
+                run_config["max_calls"] = min(
+                    int(run_config.get("max_calls") or 18), int(admission.attempt_budget)
+                )
     run_dir, directory_error = _new_run_dir(base, run_id)
     if directory_error is not None:
         result = run_pipeline(payload, config={**run_config, "results_dir": None})

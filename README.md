@@ -50,9 +50,9 @@ La aplicación abre en **modo local** sin red ni clave: recupera antecedentes re
 # Modo local (sin red, sin clave): evidencia y estado real
 .\.venv\Scripts\python.exe main.py --query "Quiero investigar IA aplicada al tráfico" --months 4 --budget 0
 
-# Ejecución viva autorizada (la clave va SOLO en la variable de entorno LLM_API_KEY)
+# Ejecución viva (la clave va SOLO en la variable de entorno LLM_API_KEY; confirma una vez)
 .\.venv\Scripts\python.exe main.py --query "Tu consulta" --months 4 --budget 0 `
-  --live --free-tier-confirmed --consent --margin 23 --rpm 15 --tpm 250000 --authorize 18
+  --live --free-tier-confirmed --consent
 ```
 
-Cada ejecución crea `results/runs/<run_id>/` con `run.json`, `report.md` y la traza; el ledger local de intentos vive en `%LOCALAPPDATA%\ThesisAgentAI\` y nunca guarda la clave ni la consulta. Límites locales: 18 intentos por ejecución y 36 en ventana móvil de 24 h; el preflight exige margen verificado para 18 intentos. El notebook analítico para Google Colab se entrega por separado y no consume Gemini. El profesor del curso evalúa los artefactos; no es usuario ni rol de la aplicación.
+Cada ejecución crea `results/runs/<run_id>/` con `run.json`, `report.md` y la traza; el ledger local de intentos vive en `%LOCALAPPDATA%\ThesisAgentAI\` y nunca guarda la clave ni la consulta. Límites locales gestionados automáticamente: 18 intentos por ejecución y 36 en ventana móvil de 24 h; no se piden RPM, TPM ni margen. El notebook analítico para Google Colab se entrega por separado y no consume Gemini. El profesor del curso evalúa los artefactos; no es usuario ni rol de la aplicación.

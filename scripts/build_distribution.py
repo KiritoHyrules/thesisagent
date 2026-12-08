@@ -48,7 +48,7 @@ TEST_FILES = (
 )
 COMPAT_MODULES = (
     "agents", "data_engine", "evaluation", "m01", "m02_evidence", "m03", "pipeline", "validation",
-    "request_adapter", "research_lines", "grounding_agent", "operation", "run_service", "gui",
+    "request_adapter", "research_lines", "grounding_agent", "operation", "session_store", "run_service", "gui",
     "local_explore", "__init__",
 )
 
@@ -83,7 +83,7 @@ Si `uv` no está disponible, usa `py -3.12 -m venv .venv` y `pip` del entorno. N
 
 - **Doble clic:** `Iniciar_ThesisAgent.bat` abre la ventana. Al abrir no se hace ninguna petición de red y no se requiere clave.
 - **Modo local (sin IA):** botón «Explorar antecedentes sin IA generativa» o CLI. Recupera documentos, estadísticas y limitaciones; no genera propuesta ni dictamen.
-- **Modo vivo (Gemini):** Configuración → confirma Free Tier sin facturación, acepta el envío a Google, ingresa tu clave en el campo enmascarado, RPM/TPM, margen diario y autorización de intentos. La clave vive solo en memoria. La primera ejecución autorizada sirve como comprobación; no hay ping adicional.
+- **Modo vivo (Gemini):** Configuración → confirma Free Tier sin facturación, acepta el envío a Google e ingresa tu clave en el campo enmascarado. No se piden RPM, TPM, margen ni autorización: los límites internos se gestionan solos. La configuración no sensible se conserva entre reinicios; la clave vive solo en memoria salvo que elijas recordarla con el almacén seguro de Windows. La primera ejecución sirve como comprobación; no hay ping adicional.
 - **Aclaraciones:** si el sistema pide datos, responde y pulsa «Complementar y reintentar»; es una nueva ejecución explícita, no una reanudación oculta.
 - **Resultados:** cada ejecución crea `results/runs/<id>/` con `run.json`, `report.md` y la traza. Puedes exportar el informe en Markdown y abrir la carpeta. Los resultados pueden contener tu consulta: no los publiques sin revisarlos.
 
@@ -93,10 +93,10 @@ Si `uv` no está disponible, usa `py -3.12 -m venv .venv` y `pip` del entorno. N
 # Local: sin red ni clave
 .\\.venv\\Scripts\\python.exe main.py --query "Quiero investigar IA aplicada al trafico" --months 4 --budget 0
 
-# Vivo: la clave SOLO en la variable de entorno; pide el preflight completo
+# Vivo: la clave SOLO en la variable de entorno; confirma Free Tier y consentimiento una vez
 $env:LLM_API_KEY = Read-Host "API key"   # o usa ejecutar_consulta.ps1
 .\\.venv\\Scripts\\python.exe main.py --query "Tu consulta" --months 4 --budget 0 `
-  --live --free-tier-confirmed --consent --margin 23 --rpm 15 --tpm 250000 --authorize 18
+  --live --free-tier-confirmed --consent
 Remove-Item Env:\\LLM_API_KEY
 ```
 
@@ -110,7 +110,7 @@ Remove-Item Env:\\LLM_API_KEY
 - `FAILED`: error o falta de salida útil; no se rellena.
 - `PARTIAL`/`task_spec_missing` en modo local es una **exploración intencional**, no un éxito ni una propuesta.
 - La similitud no mide calidad científica. La auditoría semántica usa el mismo modelo y no es un evaluador humano independiente.
-- Límites locales: **18 intentos HTTP por ejecución**, **36 en ventana móvil de 24 h**, 180 s de admisión, 2 sesiones, 3 pares + 1 correctivo, 12 RPM/5 s. No son cuotas de Google ni garantía de S/0.
+- Límites locales gestionados automáticamente: **18 intentos HTTP por ejecución**, **36 en ventana móvil de 24 h**, 180 s de admisión, 2 sesiones, 3 pares + 1 correctivo, 12 inicios/min con 5 s de separación. No son cuotas de Google ni garantía de S/0
 - Errores: revisa proyecto/clave/permisos, red o TLS del sistema. Nunca desactives TLS. Un 429 sin señal fiable no se reintenta; usa el modo local hasta revalidar cuota en AI Studio.
 
 ## 5. Privacidad y seguridad
@@ -169,10 +169,6 @@ PS1 = r"""param(
     [string]$Query = "",
     [int]$Months = 4,
     [double]$Budget = 0,
-    [int]$Margin = 0,
-    [int]$Rpm = 15,
-    [int]$Tpm = 250000,
-    [int]$Authorize = 18,
     [switch]$SinClave
 )
 $ErrorActionPreference = "Stop"
@@ -190,16 +186,13 @@ if ($SinClave) {
     & $python @args
     exit $LASTEXITCODE
 }
-if ($Margin -le 0) {
-    $Margin = [int](Read-Host "Margen diario R verificado en AI Studio")
-}
 $secure = Read-Host "API key de Gemini (no se muestra ni se guarda)" -AsSecureString
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 $key = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
 [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
 $env:LLM_API_KEY = $key
 try {
-    & $python @args --live --free-tier-confirmed --consent --margin $Margin --rpm $Rpm --tpm $Tpm --authorize $Authorize
+    & $python @args --live --free-tier-confirmed --consent
 } finally {
     Remove-Item Env:\LLM_API_KEY -ErrorAction SilentlyContinue
     $key = $null
@@ -389,7 +382,7 @@ def build(out_root: Path = DEFAULT_OUT) -> dict:
     (package / "evidencias" / "RIESGOS_OP.md").write_text(
         "# Matriz OP01–OP22 (estado real de release)\n\n"
         "| ID | Estado | Control / evidencia | Riesgo residual |\n|---|---|---|---|\n"
-        "| OP01 | PARCIAL | Free Tier/consentimiento/margen en preflight; host y modelo fijos | El plan real lo verifica Alex en AI Studio |\n"
+        "| OP01 | PARCIAL | Free Tier/consentimiento en configuración única; host y modelo fijos | El plan real lo verifica Alex en AI Studio |\n"
         "| OP02 | CONTROL PROBADO | 18/36, cadencia, ledger y 429 sin señal detenido; pruebas con reloj | Cuota del proveedor puede variar |\n"
         "| OP03 | CONTROL PROBADO | `_Budget` único, retry por intento y telemetría; tests | Consumo de intentos fallidos puede ser desconocido |\n"
         "| OP04 | CONTROL PROBADO | 64 KiB cuerpo, 16 KiB consulta, proxy de bytes; tests | No es estimación de tokens |\n"

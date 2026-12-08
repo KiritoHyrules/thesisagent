@@ -689,6 +689,17 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result["status"], "NEEDS_CLARIFICATION")
         self.assertIsNone(result["draft"]["selected"])
 
+    def test_trace_observer_receives_authentic_pipeline_events(self):
+        events = []
+        result = run_pipeline(
+            {"request_id": "OBSERVE", "query": "aprendizaje"},
+            config={"client": None, "results_dir": None, "trace_observer": events.append},
+        )
+        stages = {event["stage"] for event in events}
+        self.assertTrue({"task_specification", "evidence_retrieval", "report_generation", "final_control", "pipeline"} <= stages)
+        self.assertEqual(events[-1]["event_type"], "run.end")
+        self.assertEqual(events[-1]["status"], result["status"])
+
     def test_no_client_partial(self):
         result = run_pipeline(
             {"request_id": "R2", "query": "zxqvjunknownword", "career": None, "skills": [], "months": None, "data_constraints": []},

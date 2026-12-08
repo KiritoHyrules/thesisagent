@@ -7,13 +7,13 @@
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
 - Tarjeta activa / microtarea: aceptación y cierre; G2/G3 esperan acción de Alex
-- Última microtarea verificada: verificaciones offline de aceptación (GUI, notebook, dependencias, manifiestos, OP)
-- HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
+- Última microtarea verificada: remediación de admisión/configuración simplificada (solo clave, Free Tier y consentimiento; sin RPM/TPM/margen/autorización), sesión persistente entre reinicios y clave opcional vía DPAPI
+- HEAD de trabajo y cambios no committeados: rama `feat/final-product`; remediación lista para commit, ver `git status`
 - Contrato / IDs aplicables: G2/O11, G3/N12/O13, G4/O14
-- Último comando y resultado real: modular 250 OK; monolito 200 OK; paquete 109 OK; GUI smoke 5 docs/0 llamadas; notebook 16 figuras/18 VIS
+- Último comando y resultado real: modular `Ran 271 tests` OK (1 skip DPAPI no aplicable); monolito `221 ran, 0 failures, 0 errors, 2 skipped`; paquete `Ran 110 tests` OK; notebook 16 figuras/18 VIS sin cambios de corpus
 - Evidencia sanitizada (ruta y versión): `results/qa/gui_smoke.json`, `notebook_visual_audit.json`, `vulnerability_review.md`
-- Siguiente acción exacta: commit de evidencias y entrega de instrucciones G2/G3; no fusionar
-- Bloqueo / acción humana / trabajo independiente habilitado: G2 (autorización/clave), G3 Colab remoto
+- Siguiente acción exacta: commit local de la remediación; push y comentario en PR #32 requieren autorización de Alex; G2/G3
+- Bloqueo / acción humana / trabajo independiente habilitado: G2 (autorización/clave), G3 Colab remoto; push/PR a la espera de Alex
 - G0/G1/G2/G3/G4: G0 PASS; G1 PASS offline; G2 BLOCKED; G3 local PASS / Colab PENDING; G4 candidato
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
@@ -199,7 +199,7 @@ Siguiente acción / responsable:
 ### CF-07.1 — G2: demo real GUI (Blocked por autorización)
 - **Estado:** BLOCKED. 2026-12-08. Requiere que Alex autorice la corrida, verifique Free Tier/margen en AI Studio e introduzca su clave en la GUI.
 - **No ejecutado:** ninguna llamada a Gemini; no se consumió cuota; no se inventó evidencia viva.
-- **Runbook para Alex:** abrir `Iniciar_ThesisAgent.bat`, Configuración → confirmar Free Tier/consentimiento/margen (≥18 intentos disponibles) e introducir la clave; usar una consulta pública (DEV01 es candidata, sin garantía de SUCCESS); registrar run ID, intentos, tokens conocidos/faltantes, latencia, estado, TaskSpec, propuesta y validación. Si no llega al diálogo, conservar el diagnóstico y no declarar G2.
+- **Runbook para Alex:** abrir `Iniciar_ThesisAgent.bat`, Configuración → confirmar Free Tier y consentimiento e introducir la clave (la app gestiona intentos internamente); usar una consulta pública (DEV01 es candidata, sin garantía de SUCCESS); registrar run ID, intentos, tokens conocidos/faltantes, latencia, estado, TaskSpec, propuesta y validación. Si no llega al diálogo, conservar el diagnóstico y no declarar G2.
 - **Criterio de cierre:** TaskSpec válido, al menos una sesión real y propuesta sustantiva con validación, o bloqueo documentado con acción concreta.
 - **Siguiente acción:** CF-07.2/CF-08.1 independientes.
 
@@ -283,7 +283,7 @@ Registrar resultados por ID de 05, con PASS / FAIL / BLOCKED / PENDING / N/A jus
 | N01–N11, N13–N16 | PASS local | `test_cf05_notebook`; ejecución local y ZIP limpio; 16 figuras/18 VIS auditadas | 3.12.16 | CF-05.1–.8 | Layout HTML completo no renderizado |
 | N17–N18 | PASS local | NB18/VIS17 con 4 pruebas `offline_test` (R15/R16/R18) y contrato de campos; NB26 manifiesto/modos; G2 pending | 3.12.16 | CF-05.4/.7, remediación | No es diálogo vivo |
 | N12 | PENDING | Colab remoto no ejecutado | — | — | Alex ejecuta con GUIA_COLAB |
-| D01–D05 | PASS | `test_cf06_distribution`; instalación limpia 109 OK; manifest 55 archivos; pip-audit con residual documentado | 3.12.16 | CF-06.1–.2 | Pillow/diskcache residual; sin actualizar |
+| D01–D05 | PASS | `test_cf06_distribution`; instalación limpia 110 OK; manifest 56 archivos; pip-audit con residual documentado | 3.12.16 | CF-06.1–.2 | Pillow/diskcache residual; sin actualizar |
 | D06 | PASS candidato | Ciclo de cierre sin declarar aceptación | — | CF-08.1 | G2/G3 pendientes |
 | O01–O10, O12–O14 | PASS offline | `test_cf03_operation`, `test_cf03_transport`, `test_cf03_local`, notebook NB21/NB23 | 3.12.16 | CF-03.4–.6, CF-05 | Preflight real y cuota los verifica Alex |
 | O11 | BLOCKED | Sin autorización de corrida viva; 0 llamadas | — | CF-07.1 | Alex autoriza/clave |
@@ -305,7 +305,7 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 | Gate | Estado | Evidencia | Acción humana pendiente |
 |---|---|---|---|
 | G0 identidad | PASS con limitaciones | Inventario 08; `foco.py check` OK; corpus y `build_report` coinciden con HEAD; 132/132 tests | Ninguna |
-| G1 offline | PASS con limitación | Modular 250/250; monolito 200/200; paquete 109/109; GUI funcional+visual local; 0 HTTP en modo local | G2 vivo (Alex) |
+| G1 offline | PASS con limitación | Modular 271/271 (1 skip DPAPI no aplicable); monolito 221/221; paquete 110/110; GUI funcional+visual local; 0 HTTP en modo local | G2 vivo (Alex) |
 | G2 demo real GUI | BLOCKED | Sin autorización/clave; 0 llamadas | Alex autoriza e introduce clave en GUI |
 | G3 notebook local | PASS | Notebook ejecutado localmente (0 errores) y desde ZIP limpio; 16 figuras/18 VIS auditadas | Layout HTML completo no renderizado |
 | G3 Colab remoto | PENDING | Notebook y bundle listos | Alex ejecuta con GUIA_COLAB y devuelve evidencia |
@@ -327,7 +327,7 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 
 Conservar agregados originales sin modificar. No hay juicios humanos V03 documentados en c20c443; si se dispone de otros autorizados, verificar procedencia y exposición real antes de incluir. No crear puntuaciones de consenso ni acceder a holdout. Verificación en segunda máquina y formalidades históricas E01/E04: registrar si se cumplen con evidencia real. Paper/presentación fuera de alcance.
 
-**Declaración de cierre:** CANDIDATO VERIFICABLE. El producto local (GUI/CLI), la distribución monolítica reproducible, la analítica y el notebook Colab están implementados y verificados offline (241 pruebas modulares, 192 monolíticas, 108 del paquete, notebook local y desde ZIP limpio). **No** se declara envío al docente, aprobación de tesis, superioridad multiagente ni cuota garantizada. Quedan pendientes: G2 (conversación viva con autorización de Alex), G3 Colab remoto, revisión visual manual, auditoría de CVEs y evaluación humana independiente. El PR queda para revisión y no debe fusionarse sin autorización.
+**Declaración de cierre:** CANDIDATO VERIFICABLE. El producto local (GUI/CLI), la distribución monolítica reproducible, la analítica y el notebook Colab están implementados y verificados offline (271 pruebas modulares, 221 monolíticas, 110 del paquete, notebook local y desde ZIP limpio). **No** se declara envío al docente, aprobación de tesis, superioridad multiagente ni cuota garantizada. Quedan pendientes: G2 (conversación viva con autorización de Alex), G3 Colab remoto, revisión visual manual, auditoría de CVEs y evaluación humana independiente. El PR queda para revisión y no debe fusionarse sin autorización.
 
 ## Control de revisión v1.2 e integración
 

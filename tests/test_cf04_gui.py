@@ -51,6 +51,21 @@ class FormMappingTests(unittest.TestCase):
         self.assertEqual(request["skills"], [])
         self.assertEqual(request["data_constraints"], [])
 
+    def test_all_context_fields_can_be_empty(self):
+        request = gui.collect_request({
+            "query": "Quiero investigar algo de analítica de datos",
+            "career": "", "months": "", "budget": "", "data_access": "", "data_detail": "",
+            "skills": "", "hardware": "", "constraints": [],
+        })
+        self.assertEqual(request["query"], "Quiero investigar algo de analítica de datos")
+        self.assertIsNone(request["career"])
+        self.assertIsNone(request["months"])
+        self.assertIsNone(request["budget"])
+        self.assertIsNone(request["data_access"])
+        self.assertIsNone(request["hardware"])
+        self.assertEqual(request["skills"], [])
+        self.assertEqual(request["data_constraints"], [])
+
     def test_invalid_values_are_rejected_before_execution(self):
         for override in ({"months": "0"}, {"months": "cuatro"}, {"budget": "-1"}, {"query": "   "}):
             with self.subTest(override=override), self.assertRaises(RequestValidationError):
@@ -91,58 +106,99 @@ class LauncherTests(unittest.TestCase):
 
 class SessionFlowTests(unittest.TestCase):
     def values(self, **overrides):
-        base = {
-            "rpm": "15",
-            "tpm": "250000",
-            "daily_margin": "23",
-            "authorized_attempts": "18",
-            "free_tier_confirmed": True,
-            "consent_accepted": True,
-        }
+        base = {"free_tier_confirmed": True, "consent_accepted": True}
         base.update(overrides)
         return base
 
-    def test_gui_text_values_become_a_typed_session(self):
+    def test_only_two_confirmations_are_needed(self):
         session = gui.build_session(self.values())
-        self.assertEqual((session.rpm, session.tpm), (15, 250000))
-        self.assertEqual((session.daily_margin, session.authorized_attempts), (23, 18))
-        self.assertIsInstance(session.rpm, int)
+        self.assertTrue(session.free_tier_confirmed)
+        self.assertTrue(session.consent_accepted)
+        self.assertFalse(hasattr(session, "rpm"))
 
-    def test_invalid_gui_values_are_rejected(self):
+    def test_missing_confirmations_are_rejected(self):
         from src.operation import OperationError
 
-        cases = {
-            "empty rpm": {"rpm": ""},
-            "zero rpm": {"rpm": "0"},
-            "text rpm": {"rpm": "mucho"},
-            "bool tpm": {"tpm": True},
-            "bad margin": {"daily_margin": "x"},
-            "negative margin": {"daily_margin": "-1"},
-            "authorization high": {"authorized_attempts": "19"},
-            "authorization zero": {"authorized_attempts": "0"},
-            "no free tier": {"free_tier_confirmed": False},
-            "no consent": {"consent_accepted": False},
-        }
-        for name, override in cases.items():
+        for name, override in {
+            "free tier": {"free_tier_confirmed": False},
+            "consent": {"consent_accepted": False},
+        }.items():
             with self.subTest(name=name), self.assertRaises(OperationError):
                 gui.build_session(self.values(**override))
 
-    def test_unknown_margin_and_admission_thresholds(self):
+    def test_admission_allows_consecutive_investigations_and_blocks_on_local_exhaustion(self):
         from datetime import datetime, timezone
         from src.operation import Ledger, evaluate_admission
 
         now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+        session = gui.build_session(self.values(), now=now)
         with tempfile.TemporaryDirectory() as td:
             ledger = Ledger(Path(td) / "ledger.json")
-            unknown = gui.build_session(self.values(daily_margin=""), now=now)
-            self.assertIsNone(unknown.daily_margin)
-            self.assertEqual(evaluate_admission(unknown, ledger, now).reason, "margin_unknown")
-            twenty = gui.build_session(self.values(daily_margin="20"), now=now)
-            decision = evaluate_admission(twenty, ledger, now)
-            self.assertFalse(decision.allowed)
-            self.assertEqual((decision.margin_cap, decision.reason), (16, "insufficient_margin"))
-            twenty_three = gui.build_session(self.values(daily_margin="23"), now=now)
-            self.assertTrue(evaluate_admission(twenty_three, ledger, now).allowed)
+            first = evaluate_admission(session, ledger, now)
+            self.assertTrue(first.allowed)
+            self.assertEqual(first.attempt_budget, 18)
+            for index in range(9):
+                ledger.reserve(
+                    run_id=f"R{index}", attempt_index=1, phase="provider_request",
+                    model="gemini-3.1-flash-lite", payload_bytes=10, now=now,
+                )
+            second = evaluate_admission(session, ledger, now)
+            self.assertTrue(second.allowed)
+            self.assertEqual(second.attempt_budget, 18)
+            for index in range(9, 34):
+                ledger.reserve(
+                    run_id=f"R{index}", attempt_index=1, phase="provider_request",
+                    model="gemini-3.1-flash-lite", payload_bytes=10, now=now,
+                )
+            blocked = evaluate_admission(session, ledger, now)
+            self.assertFalse(blocked.allowed)
+            self.assertEqual(blocked.reason, "local_budget_exhausted")
+
+    def test_session_store_persists_config_and_optional_protected_key(self):
+        from src import session_store
+
+        canary = "CANARY_SYNTHETIC_GUI_123456"
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "session.json"
+            session = gui.build_session(self.values())
+            config = {
+                "model": session.model,
+                "free_tier_confirmed": True,
+                "consent_accepted": True,
+                "confirmed_at": session.confirmed_at.isoformat(),
+            }
+            session_store.save(config, key=canary, remember_key=True, path=path)
+            stored_text = path.read_text(encoding="utf-8")
+            self.assertNotIn(canary, stored_text)
+            loaded, key, error = session_store.load(path)
+            self.assertEqual(loaded["model"], session.model)
+            self.assertIsNone(error)
+            if session_store.secure_store_available():
+                self.assertEqual(key, canary)
+            else:
+                self.assertIsNone(key)
+            session_store.clear_key(path)
+            _loaded, key_after, _error = session_store.load(path)
+            self.assertIsNone(key_after)
+            session_store.delete(path)
+            self.assertFalse(path.exists())
+
+    def test_store_without_remember_never_writes_the_key(self):
+        from src import session_store
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "session.json"
+            session = gui.build_session(self.values())
+            session_store.save(
+                {"model": session.model, "free_tier_confirmed": True,
+                 "consent_accepted": True, "confirmed_at": session.confirmed_at.isoformat()},
+                key="CANARY_NOT_STORED",
+                remember_key=False,
+                path=path,
+            )
+            self.assertNotIn("CANARY_NOT_STORED", path.read_text(encoding="utf-8"))
+            _loaded, key, _error = session_store.load(path)
+            self.assertIsNone(key)
 
     def test_session_never_contains_the_synthetic_key(self):
         from dataclasses import asdict
@@ -236,7 +292,7 @@ class WidgetTests(unittest.TestCase):
     def test_needs_clarification_renders_real_questions(self):
         app = self.make_app()
         app._render(_needs_clarification())
-        self.assertIn("NEEDS_CLARIFICATION", app.result_banner.cget("text"))
+        self.assertIn("Necesitamos más información", app.result_banner.cget("text"))
         body = app.task_text.get("1.0", "end")
         self.assertIn("¿Qué distrito deseas analizar?", body)
         self.assertTrue(app.retry_button.instate(["!disabled"]))
@@ -244,12 +300,12 @@ class WidgetTests(unittest.TestCase):
     def test_success_renders_proposal_and_references(self):
         app = self.make_app()
         app._render(_success_with_selected())
-        self.assertIn("SUCCESS", app.result_banner.cget("text"))
+        self.assertIn("Propuesta preliminar lista", app.result_banner.cget("text"))
         self.assertIn("Pregunta: Q", app.proposal_text.get("1.0", "end"))
         rows = app.evidence_tree.get_children()
         self.assertEqual(len(rows), 1)
         self.assertIn("D0001", app.evidence_tree.item(rows[0], "values")[0])
-        self.assertIn("Score", app.evidence_stats.cget("text"))
+        self.assertIn("score ordena", app.evidence_stats.cget("text"))
         self.assertIn("Estado: SUCCESS", app.report_text.get("1.0", "end"))
         self.assertTrue(app.retry_button.instate(["disabled"]))
 
@@ -258,9 +314,9 @@ class WidgetTests(unittest.TestCase):
         result = explore("aprendizaje")
         result["request_id"] = result["run_id"] = "GUI_LOCAL"
         app._render(result)
-        self.assertIn("exploración local", app.result_banner.cget("text"))
+        self.assertIn("Antecedentes documentales", app.result_banner.cget("text"))
         self.assertIn("Solo recuperación documental", app.result_detail.cget("text"))
-        self.assertIn("selected=null", app.proposal_text.get("1.0", "end"))
+        self.assertIn("No se generó una propuesta completa", app.proposal_text.get("1.0", "end"))
         self.assertTrue(app.evidence_tree.get_children())
 
     def test_failed_and_partial_states_do_not_fake_success(self):
@@ -269,31 +325,75 @@ class WidgetTests(unittest.TestCase):
                      "evidence": None, "draft": None, "validation": None, "report": None,
                      "metrics": {"llm_calls": 1, "max_calls": 18, "sessions": 0},
                      "limitations": ["Error real del proveedor."], "attempts": []})
-        self.assertIn("FAILED", app.result_banner.cget("text"))
-        self.assertIn("No se produjo TaskSpec", app.task_text.get("1.0", "end"))
-        self.assertIn("Validación no ejecutada", app.validation_text.get("1.0", "end"))
-        self.assertIn("selected=null", app.proposal_text.get("1.0", "end"))
+        self.assertIn("No se pudo completar", app.result_banner.cget("text"))
+        self.assertIn("No se pudo interpretar tu idea", app.task_text.get("1.0", "end"))
+        self.assertIn("La validación no se ejecutó", app.validation_text.get("1.0", "end"))
+        self.assertIn("No se generó una propuesta completa", app.proposal_text.get("1.0", "end"))
 
-    def test_apply_session_accepts_strings_and_keeps_key_in_memory_only(self):
+    def test_apply_session_accepts_confirmations_and_keeps_key_in_memory_only(self):
         from dataclasses import asdict
 
         app = self.make_app()
         canary = "CANARY_SYNTHETIC_GUI_ABC"
         app._apply_session(
-            {
-                "rpm": "15", "tpm": "250000", "daily_margin": "23",
-                "authorized_attempts": "18", "free_tier_confirmed": True, "consent_accepted": True,
-            },
+            {"free_tier_confirmed": True, "consent_accepted": True},
             canary,
         )
-        self.assertEqual((app.session.rpm, app.session.tpm), (15, 250000))
+        self.assertTrue(app.session.free_tier_confirmed)
         self.assertEqual(app._api_key, canary)
         self.assertNotIn(canary, json.dumps(asdict(app.session), default=str))
         from src.operation import OperationError
 
         with self.assertRaises(OperationError):
-            app._apply_session({"rpm": "x"}, canary)
-        self.assertEqual(app.session.rpm, 15)
+            app._apply_session({"free_tier_confirmed": False, "consent_accepted": True}, canary)
+        self.assertTrue(app.session.free_tier_confirmed)
+
+    def test_reset_clears_previous_result_and_error(self):
+        app = self.make_app()
+        app._result = _success_with_selected()
+        app._render(_success_with_selected())
+        app._reset_result_view("Preparando la consulta…")
+        self.assertIsNone(app._result)
+        self.assertIn("Preparando la consulta", app.activity_text.get("1.0", "end"))
+        self.assertEqual(app.summary_text.get("1.0", "end").strip(), "")
+        self.assertTrue(app.export_button.instate(["disabled"]))
+
+    def test_activity_events_are_shown_with_friendly_stage_labels(self):
+        app = self.make_app()
+        app._append_activity({"stage": "evidence_retrieval", "summary": "Retrieved 5 document(s)", "status": "completed"})
+        self.assertIn("Buscando antecedentes", app.activity_text.get("1.0", "end"))
+        self.assertIn("Buscando antecedentes", app.result_detail.cget("text"))
+
+    def test_export_content_uses_the_current_execution_only(self):
+        app = self.make_app()
+        self.assertEqual(app.export_content(), (None, "informe.md"))
+        app._result = _success_with_selected()
+        content, name = app.export_content()
+        self.assertEqual(name, "informe.md")
+        self.assertIn("Estado: SUCCESS", content)
+
+    def test_saved_session_is_loaded_on_start(self):
+        from src import session_store
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "session.json"
+            session = gui.build_session({"free_tier_confirmed": True, "consent_accepted": True})
+            session_store.save(
+                {"model": session.model, "free_tier_confirmed": True,
+                 "consent_accepted": True, "confirmed_at": session.confirmed_at.isoformat()},
+                key="CANARY_RESTART",
+                remember_key=True,
+                path=path,
+            )
+            import tkinter as tk
+
+            root = tk.Tk()
+            root.withdraw()
+            app = gui.App(root, results_root=Path(td) / "runs", session_path=path)
+            self.assertIsNotNone(app.session)
+            if session_store.secure_store_available():
+                self.assertEqual(app._api_key, "CANARY_RESTART")
+            root.destroy()
 
     def test_running_state_blocks_a_second_execution(self):
         app = self.make_app()
