@@ -592,14 +592,14 @@ def load_corpus_index(path: str | Path) -> tuple[dict[str, dict[str, str]], str]
 
 
 def load_research_lines(path: str | Path) -> list[dict[str, str]]:
-    lines_path = _resolve_repo_path(path)
-    if not lines_path.is_file():
+    """Historical entry point; the validated loader is ``src.research_lines``."""
+    from src.research_lines import ResearchLinesError
+    from src.research_lines import load_research_lines as _validated_loader
+
+    try:
+        return _validated_loader(_resolve_repo_path(path))
+    except (OSError, ResearchLinesError):
         return []
-    with lines_path.open(encoding="utf-8-sig", newline="") as stream:
-        return [
-            {k: (v or "").strip() for k, v in row.items() if k is not None}
-            for row in csv.DictReader(stream)
-        ]
 
 
 def load_rules(path: str | Path) -> list[dict[str, Any]]:

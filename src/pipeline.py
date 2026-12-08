@@ -56,6 +56,12 @@ def _write_trace_atomically(trace_path: str, events: list[dict]) -> None:
 
 
 _PROJECT = _load_project_config()
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _resolve_config_path(value):
+    path = Path(value)
+    return path if path.is_absolute() else _PROJECT_ROOT / path
 
 _DEFAULT_CONFIG = {
     "max_calls": _PROJECT.get("max_calls", 18),
@@ -226,7 +232,7 @@ def run_m01(request: dict, evidence: dict, *, config: dict, client, min_pairs: i
 def _load_rules(path):
     if not path:
         return []
-    p = Path(path)
+    p = _resolve_config_path(path)
     if not p.exists():
         return []
     try:
@@ -238,13 +244,14 @@ def _load_rules(path):
 def _load_research_lines(path):
     """Load the preliminary FIIS inventory without inventing entries when unavailable."""
     if not path:
-        return []
+        return [], None
     try:
-        from src.evaluation import load_research_lines
+        from src.research_lines import load_research_lines
 
-        return load_research_lines(path)
-    except Exception:  # noqa: BLE001
-        return []
+        return load_research_lines(_resolve_config_path(path)), None
+    except Exception as exc:  # noqa: BLE001
+        reason = getattr(exc, "reason", type(exc).__name__)
+        return [], str(reason)
 
 
 def _get_engine(config: dict):
@@ -253,8 +260,8 @@ def _get_engine(config: dict):
         return injected
     from src.data_engine import DataEngine
 
-    corpus_path = config.get("corpus_path", "data/documents.csv")
-    return DataEngine(corpus_path)
+    corpus_path = _resolve_config_path(config.get("corpus_path", "data/documents.csv"))
+    return DataEngine(str(corpus_path))
 
 
 def _dialogue_succeeded(session, diagnostic) -> bool:
@@ -839,7 +846,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     run_id = str(config.get("run_id") or request.get("request_id") or "RUN_UNKNOWN")
     engine = _get_engine(config)
     rules = _load_rules(config.get("rules_path"))
-    research_lines = _load_research_lines(config.get("lines_path"))
+    research_lines, research_lines_error = _load_research_lines(config.get("lines_path"))
     roles = _M02Roles()
     grounding_state: dict[str, Any] = {"backend": None, "errors": []}
     grounding_channel = None
@@ -1378,8 +1385,10 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             "El Grounding Agent AutoGen no respondió; se aplicó el protocolo local determinista con las mismas reglas."
         )
     if not research_lines:
-        limitations.append("No se cargaron líneas de investigación preliminares; no se inventaron entradas.")
-
+        limitations.append(
+            "No se cargaron líneas de investigación preliminares; no se inventaron entradas."
+            + (f" Motivo: {research_lines_error}." if research_lines_error else "")
+        )
     prelim_result = {
         "run_id": run_id,
         "request_id": request.get("request_id"),
@@ -1524,6 +1533,6 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "trace_path": trace_path,
         "attempts": attempts,
         "diagnostic": diagnostic,
-        "grounding": {**grounding_state, "research_lines": len(research_lines)},
+        "grounding": {**grounding_state, "research_lines": len(research_lines), "research_lines_error": research_lines_error},
     }
     return run_result

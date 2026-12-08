@@ -6,13 +6,13 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-03 en curso; CF-03.2 done → CF-03.3 (herramientas, líneas y controles)
-- Última microtarea verificada: CF-03.2 (R10, R15)
+- Tarjeta activa / microtarea: CF-03 en curso; CF-03.3 done → CF-03.4 (preflight, consentimiento y ledger)
+- Última microtarea verificada: CF-03.3 (R16, R17, R18)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-03.3 → R16, R17, R18
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 160 tests`, OK
-- Evidencia sanitizada (ruta y versión): `src/grounding_agent.py`, `src/pipeline.py`, `tests/test_cf03_grounding.py`, `tests/test_pipeline.py`, `tests/test_data_engine.py`
-- Siguiente acción exacta: `foco.py show CF-03.3` y leer sus 2 partes
+- Contrato / IDs aplicables: CF-03.4 → O01, O02, O03
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 171 tests`, OK
+- Evidencia sanitizada (ruta y versión): `src/m01.py`, `src/research_lines.py`, `src/pipeline.py`, `tests/test_cf03_integration.py`
+- Siguiente acción exacta: `foco.py show CF-03.4` y leer sus 2 partes
 - Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
 - G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
 
@@ -115,6 +115,15 @@ Siguiente acción / responsable:
 - **Criterios cubiertos:** R10 (hash congelado y paridad de IDs/scores entre dos instancias para consultas dev, vacía y OOV), R15 (el EvidencePack real llega al payload del coordinador, del analista y del auditor por transporte AutoGen/CAMEL simulado; `run_id` y `corpus_version` trazables; hints preventivas con GR001).
 - **Limitación:** el uso efectivo de herramientas por el analista sigue siendo opcional y no se fuerza; se prueba en CF-03.3.
 - **Siguiente acción:** CF-03.3.
+
+### CF-03.3 — Herramientas, líneas y efecto de los controles (Done)
+- **Estado:** Done (R16, R17, R18). 2026-12-08.
+- **R16:** `dispatch_authorized_tool` valida tipo de herramienta, query acotada (≤500), `k` entero 1–5 sin coerción (`True` o `"3"` → `invalid_k`), `document_id` acotado, tamaño de respuesta y allowlist; un mensaje con dos `tool_request` no ejecuta nada. Prueba con transporte real y sin `data_engine` inyectado: el analista pide `topic_stats`, el resultado es el del motor real de la corrida y viaja al coordinador en `tool_results`; la traza registra `tool.dispatch`. Rutas de corpus/reglas/líneas se resuelven desde el paquete aunque cambie el CWD.
+- **R17:** `src/research_lines.py` es el único loader validado (7 columnas, 9 líneas, IDs únicos con prefijo `L`, `status=preliminary`, URL http(s), fecha ISO); el pipeline lo usa y registra el motivo si falla; las líneas viajan como contexto preliminar separado y un `line_id` no es citable (`REF_UNKNOWN`).
+- **R18:** contraste determinista con evidencia real: fixture válido → PASS; un solo ID ajeno → `REF_UNKNOWN` CRITICAL y estado distinto de PASS; sin documentos → no PASS. La auditoría no puede borrar críticos (`test_llm_review_cannot_override...`) y el protocolo CAMEL cubre cierre prematuro/rol/repetido (`test_m01_session`).
+- **Comando de prueba:** `tests.test_cf03_integration` → 11 OK; suite completa `Ran 171 tests`, OK.
+- **Limitación:** la invocación de herramienta es opcional; en vivo puede no pedirse y no se fuerza (se reportará «no invocada»).
+- **Siguiente acción:** CF-03.4.
 
 ## Decisiones y desviaciones
 

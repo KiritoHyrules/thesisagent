@@ -447,53 +447,91 @@ def specify_task(request, *, config, client):
 
 
 _AUTHORIZED_TOOLS = frozenset({"retrieve", "get_document", "topic_stats", "corpus_stats"})
+_MAX_TOOL_QUERY_CHARS = 500
+_MAX_TOOL_ID_CHARS = 200
+_MAX_TOOL_RESULT_CHARS = 20000
+
+
+def _tool_error(tool_name, reason: str) -> dict:
+    return {"ok": False, "tool": tool_name, "error": reason}
+
+
+def _bounded_query(tool_request: dict) -> str | None:
+    query = tool_request.get("query")
+    if not isinstance(query, str):
+        return None
+    query = query.strip()
+    if not query or len(query) > _MAX_TOOL_QUERY_CHARS:
+        return None
+    return query
+
+
+def _bounded_k(tool_request: dict) -> int | None:
+    if "k" not in tool_request:
+        return 5
+    k = tool_request.get("k")
+    if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 5:
+        return None
+    return k
 
 
 def dispatch_authorized_tool(data_engine, tool_request: dict) -> dict:
     """Execute a whitelisted read-only DataEngine tool request (code_execution_config=False)."""
     if data_engine is None or not isinstance(tool_request, dict):
-        return {"ok": False, "error": "invalid_tool_request"}
-    tool_name = str(tool_request.get("tool") or "").strip()
+        return _tool_error("", "invalid_tool_request")
+    tool_name = tool_request.get("tool")
+    if not isinstance(tool_name, str):
+        return _tool_error("", "invalid_tool_name")
+    tool_name = tool_name.strip()
     if tool_name not in _AUTHORIZED_TOOLS:
-        return {"ok": False, "tool": tool_name, "error": "unauthorized_tool"}
+        return _tool_error(tool_name, "unauthorized_tool")
     try:
         if tool_name == "retrieve":
-            query = str(tool_request.get("query") or "").strip()
-            k = max(1, min(5, int(tool_request.get("k", 5))))
-            if not query:
-                return {"ok": False, "tool": tool_name, "error": "empty_query"}
-            return {"ok": True, "tool": tool_name, "result": data_engine.retrieve(query, k=k)}
-        if tool_name == "get_document":
-            doc_id = str(tool_request.get("document_id") or "").strip()
-            if not doc_id:
-                return {"ok": False, "tool": tool_name, "error": "empty_document_id"}
-            return {"ok": True, "tool": tool_name, "result": data_engine.get_document(doc_id)}
-        if tool_name == "topic_stats":
-            query = str(tool_request.get("query") or "").strip()
-            if not query:
-                return {"ok": False, "tool": tool_name, "error": "empty_query"}
-            return {"ok": True, "tool": tool_name, "result": data_engine.topic_stats(query)}
-        return {"ok": True, "tool": tool_name, "result": data_engine.corpus_stats()}
+            query = _bounded_query(tool_request)
+            if query is None:
+                return _tool_error(tool_name, "invalid_query")
+            k = _bounded_k(tool_request)
+            if k is None:
+                return _tool_error(tool_name, "invalid_k")
+            result = data_engine.retrieve(query, k=k)
+        elif tool_name == "get_document":
+            doc_id = tool_request.get("document_id")
+            if not isinstance(doc_id, str) or not doc_id.strip() or len(doc_id.strip()) > _MAX_TOOL_ID_CHARS:
+                return _tool_error(tool_name, "invalid_document_id")
+            result = data_engine.get_document(doc_id.strip())
+        elif tool_name == "topic_stats":
+            query = _bounded_query(tool_request)
+            if query is None:
+                return _tool_error(tool_name, "invalid_query")
+            result = data_engine.topic_stats(query)
+        else:
+            result = data_engine.corpus_stats()
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "tool": tool_name, "error": type(exc).__name__}
+        return _tool_error(tool_name, type(exc).__name__)
+    if len(json.dumps(result, ensure_ascii=False, default=str)) > _MAX_TOOL_RESULT_CHARS:
+        return _tool_error(tool_name, "result_too_large")
+    return {"ok": True, "tool": tool_name, "result": result}
 
 
 def _extract_embedded_tool_request(text: str) -> dict | None:
+    """Return exactly one unambiguous embedded tool request, or None."""
     if not isinstance(text, str) or "tool_request" not in text:
         return None
     decoder = json.JSONDecoder()
     idx = 0
+    found: list[dict] = []
     while True:
         brace = text.find("{", idx)
         if brace == -1:
-            return None
+            break
         try:
             parsed, end = decoder.raw_decode(text, brace)
             if isinstance(parsed, dict) and isinstance(parsed.get("tool_request"), dict):
-                return parsed["tool_request"]
+                found.append(parsed["tool_request"])
             idx = max(brace + 1, end)
         except ValueError:
             idx = brace + 1
+    return found[0] if len(found) == 1 else None
 
 
 def run_dialogue(
