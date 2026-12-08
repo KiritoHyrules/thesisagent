@@ -6,15 +6,15 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-03 en curso; CF-03.6 done → CF-03.7 (regresión agrupada y exportación monolítica)
-- Última microtarea verificada: CF-03.6 (O08, O12)
+- Tarjeta activa / microtarea: CF-03 done → CF-04.1 (ventana mínima, lanzador y entrada)
+- Última microtarea verificada: CF-03.7 (R14, R08)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-03.7 → R14, R08
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 206 tests`, OK
-- Evidencia sanitizada (ruta y versión): `src/local_explore.py`, `src/run_service.py`, `main.py`, `tests/test_cf03_local.py`
-- Siguiente acción exacta: `foco.py show CF-03.7` y leer su parte
+- Contrato / IDs aplicables: CF-04.1 → U01, U03, U04
+- Último comando y resultado real: modular `Ran 211 tests` OK; monolito `178 ran, 0 failures, 0 errors` OK
+- Evidencia sanitizada (ruta y versión): `scripts/build_monolith.py`, `scripts/verify_monolith.py`, `tests/test_cf03_export.py`, `results/dist/build_report.json`
+- Siguiente acción exacta: `foco.py show CF-04.1` y leer su parte
 - Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
-- G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
+- G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 motor+offline en curso; G2–G4 PENDING
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
 
@@ -153,6 +153,16 @@ Siguiente acción / responsable:
 - **Comando de prueba:** `tests.test_cf03_local` → 8 OK; suite completa `Ran 206 tests`, OK.
 - **Limitación:** la contingencia con evidencia real grabada depende de una corrida G2 previa; hoy G2 está pendiente.
 - **Siguiente acción:** CF-03.7.
+
+### CF-03.7 — Regresión agrupada y exportación monolítica (Done)
+- **Estado:** Done (R14, R08). 2026-12-08.
+- **Generador único:** `scripts/build_monolith.py` (SHA-256 `6ef560b6…`) fusiona `src/*.py` en orden de import, elimina imports del proyecto, emite los renombres necesarios y **anexa el `main.py` modular ya sin imports de `src`**. No se edita el monolito a mano. `scripts/verify_monolith.py` (SHA-256 `25363080…`) regenera, copia `config/`, `data/`, `evaluation/`, crea los adaptadores `tests/compat` y ejecuta la suite de producto contra el artefacto.
+- **Artefacto verificado** (commit `5959a41`): `main.py` de 8 686 líneas, 349 830 bytes, SHA-256 `8b346e4ef9405e181a54d55d4af2ef3b235e3e1d3db7456f57ecabfec0258b1f`; no importa `src`; la importación no crea cliente ni GUI.
+- **Paridad:** hash de corpus idéntico; IDs y scores idénticos para «aprendizaje», «deserción estudiantil», consulta vacía y OOV; generación repetible byte a byte para el mismo commit.
+- **Comandos y resultados reales:** modular `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 211 tests`, OK. Monolito `python scripts\verify_monolith.py . results\dist --suite` → `178 ran, 0 failures, 0 errors, 1 skipped`, OK. La diferencia 211/178 se explica: la suite monolítica excluye `test_foundation`, `test_a01_gemini`, `test_analyze_i2`, `test_i2_corpus` y `test_v03_runner`, que prueban probe/EDA/scripts/V03 y no el runtime del artefacto; el skip es la aserción de raíz modular, inválida dentro del paquete.
+- **Criterios cubiertos:** R14 (importación sin `src`, sin GUI/API, exportación repetible y paridad sobre el artefacto real) y R08 (suites modular y monolítica nuevas, con comandos y resultados).
+- **Limitación:** el artefacto se verificó en `results/dist/` (ignorado); la distribución entregable se regenera en CF-06 desde el commit final.
+- **Siguiente acción:** CF-04.1.
 
 ## Decisiones y desviaciones
 
