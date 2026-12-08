@@ -960,9 +960,10 @@ class PipelineTests(unittest.TestCase):
 class G2RegressionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.data = json.loads(
-            (ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json").read_text(encoding="utf-8")
-        )
+        fixture = ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json"
+        if not fixture.is_file():
+            raise unittest.SkipTest("G2 real-run fixture is not shipped in the packaged tests")
+        cls.data = json.loads(fixture.read_text(encoding="utf-8"))
 
     def test_corrective_brief_transfers_every_action(self):
         brief = _corrective_brief(self.data["validation_initial"]["findings"])
