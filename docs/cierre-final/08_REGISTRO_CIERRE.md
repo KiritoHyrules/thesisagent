@@ -6,15 +6,15 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-06 done → CF-07.1 (G2, requiere autorización de Alex)
-- Última microtarea verificada: CF-06.1–.2 (D01–D05, O14)
+- Tarjeta activa / microtarea: cierre ejecutado; CF-07 bloqueado por Alex; CF-08.1 candidato
+- Última microtarea verificada: CF-06.1–.2 (D01–D05, O14); CF-08.1 G4 candidato
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-07.1 → O11 (demo viva); CF-07.2 → N12/O13 (Colab)
-- Último comando y resultado real: modular `Ran 241 tests` OK; monolito 192 OK; paquete limpio 108 OK y `uv pip check` compatible
-- Evidencia sanitizada (ruta y versión): `PC4/delivery/v16/` (ZIP app `9cd9d484…`, académico `4f72a25e…`)
-- Siguiente acción exacta: registrar bloqueo G2/G3 Colab y ejecutar CF-08.1 (G4) sin fusionar
-- Bloqueo / acción humana / trabajo independiente habilitado: G2 exige autorización de Alex y clave; G3 Colab exige Alex
-- G0/G1/G2/G3/G4: G0 PASS; G1 offline PASS; G2 BLOCKED (Alex); G3 local PASS / Colab PENDING; G4 candidato
+- Contrato / IDs aplicables: G2/G3 requieren Alex; G4 candidato
+- Último comando y resultado real: modular `Ran 241 tests` OK; monolito 192 OK; paquete 108 OK
+- Evidencia sanitizada (ruta y versión): `PC4/delivery/v16/`, `docs/cierre-final/08_REGISTRO_CIERRE.md`
+- Siguiente acción exacta: push de la rama y PR de revisión; no fusionar
+- Bloqueo / acción humana / trabajo independiente habilitado: G2 (autorización/clave), G3 Colab y revisión visual
+- G0/G1/G2/G3/G4: G0 PASS; G1 offline PASS; G2 BLOCKED; G3 local PASS / Colab PENDING; G4 candidato
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
 
@@ -196,6 +196,27 @@ Siguiente acción / responsable:
 - **Limitación:** la verificación de G2/G3 remoto y la revisión visual siguen pendientes de Alex; el paquete es candidato, no una entrega aceptada.
 - **Siguiente acción:** CF-07.1/CF-07.2 bloqueadas por Alex; CF-08.1 prepara el cierre candidato.
 
+### CF-07.1 — G2: demo real GUI (Blocked por autorización)
+- **Estado:** BLOCKED. 2026-12-08. Requiere que Alex autorice la corrida, verifique Free Tier/margen en AI Studio e introduzca su clave en la GUI.
+- **No ejecutado:** ninguna llamada a Gemini; no se consumió cuota; no se inventó evidencia viva.
+- **Runbook para Alex:** abrir `Iniciar_ThesisAgent.bat`, Configuración → confirmar Free Tier/consentimiento/margen (≥18 intentos disponibles) e introducir la clave; usar una consulta pública (DEV01 es candidata, sin garantía de SUCCESS); registrar run ID, intentos, tokens conocidos/faltantes, latencia, estado, TaskSpec, propuesta y validación. Si no llega al diálogo, conservar el diagnóstico y no declarar G2.
+- **Criterio de cierre:** TaskSpec válido, al menos una sesión real y propuesta sustantiva con validación, o bloqueo documentado con acción concreta.
+- **Siguiente acción:** CF-07.2/CF-08.1 independientes.
+
+### CF-07.2 — G3: Colab real (Pendiente de Alex)
+- **Estado:** PENDING. Local PASS; Colab remoto no ejecutado.
+- **Preparado:** `academic-support/ThesisAgent_Analitica_CRISP_MLQ.ipynb`, `GUIA_COLAB.md`, `ThesisAgent_Colab.zip` (SHA-256 `9b24f892…`), `requirements-analytic.txt`.
+- **Acción de Alex:** subir notebook y bundle a Colab, runtime CPU, Ejecutar todo, registrar fecha/resultado/versiones y `PENDIENTE_COLAB` solo si falla. No requiere Gemini ni holdout.
+- **Limitación:** la ejecución local y desde ZIP limpio no acredita Colab.
+
+### CF-08.1 — G4: cierre sin falsas declaraciones (Done, candidato)
+- **Estado:** G4 CANDIDATO. 2026-12-08. No se declara entrega aceptada ni envío al docente.
+- **Paquete:** `PC4/delivery/v16/` con app ZIP, soporte académico, manifest, integration manifest, OP01–22 y guía. Hashes en CF-06.
+- **Gates:** G0 PASS; G1 offline PASS; G2 BLOCKED (Alex); G3 local PASS / Colab PENDING; G4 candidato con pendientes explícitos.
+- **Declaración:** el producto local, la distribución monolítica y el notebook analítico están implementados y verificados offline. La conversación viva y Colab remoto no se ejecutaron; la revisión visual manual está pendiente. No se afirma aprobación de tesis, superioridad multiagente ni disponibilidad de cuota.
+- **PR:** preparado para revisión; no fusionado.
+- **Siguiente acción:** revisión de Alex, G2/G3 y decisión de release.
+
 ## Decisiones y desviaciones
 
 | ID | Fecha | Problema | Evidencia | Alternativas | Decisión y razón | Impacto en experimento/release | Aprobación si requerida |
@@ -217,11 +238,16 @@ Registrar resultados por ID de 05, con PASS / FAIL / BLOCKED / PENDING / N/A jus
 
 | ID(s) | Estado | Comando/observación | versión | evidencia | limitación |
 |---|---|---|---|---|---|
-| R01–R18 | PENDIENTE | — | — | — | — |
-| U01–U13 | PENDIENTE | — | — | — | — |
-| N01–N18 | PENDIENTE | — | — | — | — |
-| D01–D06 | PENDIENTE | — | — | — | — |
-| O01–O14 | PENDIENTE | — | — | — | — |
+| R01–R08 | PASS offline | `test_cf02_*`, `test_pipeline`, `test_validation`, `test_m01_framework` | 3.12.16 | CF-02.1–.3 | G2 no ejecutado; R08 monolítico 192 OK |
+| R09–R14 | PASS offline | `test_cf03_run_service`, `test_cf03_transport`, `test_cf03_export`, `verify_monolith` | 3.12.16 | CF-03.1/.5/.7 | Ruta viva no probada |
+| R15–R18 | PASS offline | `test_cf03_grounding`, `test_cf03_integration`, notebook NB18/NB22 | 3.12.16 | CF-03.2/.3, CF-05 | Transferencia a proveedor real no probada |
+| U01–U13 | PASS offline/headless | `test_cf04_gui`, launcher, `test_cf03_local` | 3.12.16 | CF-04.1–.4 | Revisión visual manual pendiente |
+| N01–N11, N13–N18 | PASS local | `test_cf05_notebook`; ejecución local y ZIP limpio (0 errores) | 3.12.16 | CF-05.1–.8 | Revisión visual manual pendiente |
+| N12 | PENDING | Colab remoto no ejecutado | — | — | Alex ejecuta con GUIA_COLAB |
+| D01–D05 | PASS | `test_cf06_distribution`; instalación limpia 108 OK; manifest verificado | 3.12.16 | CF-06.1–.2 | Sin auditoría CVE |
+| D06 | PASS candidato | Ciclo de cierre sin declarar aceptación | — | CF-08.1 | G2/G3 pendientes |
+| O01–O10, O12–O14 | PASS offline | `test_cf03_operation`, `test_cf03_transport`, `test_cf03_local`, notebook NB21/NB23 | 3.12.16 | CF-03.4–.6, CF-05 | Preflight real y cuota los verifica Alex |
+| O11 | BLOCKED | Sin autorización de corrida viva; 0 llamadas | — | CF-07.1 | Alex autoriza/clave |
 
 ## Evidencias del notebook y control de revisión v1.1
 
@@ -249,21 +275,21 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 
 ## Rutas finales
 
-- Launcher real:
-- main.py y directorio del producto:
-- Paquete técnico ZIP y hash:
-- Notebook .ipynb:
-- Bundle Colab ZIP y hash:
-- Guía Colab:
-- Informe de pruebas de release:
-- README:
-- Manifiesto:
+- Launcher real: `PC4\delivery\v16\ThesisAgentAI\Iniciar_ThesisAgent.bat`
+- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (9 480 líneas; SHA-256 `20bc30e3…`)
+- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `9cd9d484…`, 232 443 bytes)
+- Notebook .ipynb: `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `5d93fa7e…`) y copia en `PC4\delivery\v16\academic-support\`
+- Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `9b24f892…`, 628 411 bytes)
+- Guía Colab: `PC4\delivery\v16\academic-support\GUIA_COLAB.md`
+- Informe de pruebas de release: `evidencias/integration_manifest.json`, `evidencias/build_report.json`, `evidencias/RIESGOS_OP.md`
+- README: `PC4\delivery\v16\ThesisAgentAI\README.md`
+- Manifiesto: `PC4\delivery\v16\ThesisAgentAI\MANIFEST.json` (52 archivos, sin auto-hash)
 
 ## Evidencia de V03 y pendientes científicos
 
 Conservar agregados originales sin modificar. No hay juicios humanos V03 documentados en c20c443; si se dispone de otros autorizados, verificar procedencia y exposición real antes de incluir. No crear puntuaciones de consenso ni acceder a holdout. Verificación en segunda máquina y formalidades históricas E01/E04: registrar si se cumplen con evidencia real. Paper/presentación fuera de alcance.
 
-**Declaración de cierre:** PENDIENTE. No declarar entrega al docente, aprobación de tesis ni superioridad multiagente. Especificar qué funciona, qué se comprobó y qué queda pendiente.
+**Declaración de cierre:** CANDIDATO VERIFICABLE. El producto local (GUI/CLI), la distribución monolítica reproducible, la analítica y el notebook Colab están implementados y verificados offline (241 pruebas modulares, 192 monolíticas, 108 del paquete, notebook local y desde ZIP limpio). **No** se declara envío al docente, aprobación de tesis, superioridad multiagente ni cuota garantizada. Quedan pendientes: G2 (conversación viva con autorización de Alex), G3 Colab remoto, revisión visual manual, auditoría de CVEs y evaluación humana independiente. El PR queda para revisión y no debe fusionarse sin autorización.
 
 ## Control de revisión v1.2 e integración
 
