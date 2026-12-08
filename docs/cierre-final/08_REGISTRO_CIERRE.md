@@ -224,7 +224,7 @@ Siguiente acción / responsable:
 - **Gemini:** se unificó `response_format` sin `strict` en TaskSpec y auditoría (la documentación primaria consultada no confirma `strict` en el endpoint compatible); la validación local estricta sigue siendo la autoridad. Pruebas ajustadas.
 - **Integración analítica:** NB18/VIS17 ahora construye un TaskSpec de inspección explícito, el EvidencePack real y una tabla de 4 pruebas `offline_test` (R15 transporte/grounding, R16 herramientas, R18 control) con contrato de campos; NB26 muestra el manifiesto de integración y separa `offline_test`/`historical`/`live_authorized`. Se declara que no es diálogo vivo ni prueba causal de calidad. `scripts/build_integration_evidence.py` genera la evidencia ejecutando los tests; el bundle la incluye.
 - **Regresión:** modular `Ran 250 tests` OK; monolito `200 ran, 0 failures, 0 errors, 1 skipped`; paquete limpio `Ran 109 tests` OK, `uv pip check` compatible; notebook local 0 errores y 16 figuras.
-- **Hashes vigentes (post-remediación, release `52f1760`):** monolito `3fc24610c611db25a98450960539989e405d131cf9692e3699d998738ba8666d` (9 584 líneas); app ZIP `f09d5e30e43a8bbe9730b909a75791c64c24d5e030d0773a743344a7b9c281a5` (237 385 bytes); soporte académico `af0b8c61a78f3d44d4377659c6a75fd7e511dd2372c98da0b7631db0f4e23a34`; notebook `de090bc2bea2955f0eccc300daefaefe9898e3cedba7458f1ae0171fec9ecf43`; bundle `13dfd6dae2d0119fc313ef1b0222ab918b1b19fc4ea13eb92dbdbd48d7fb6cb4` (607 228 bytes); `MANIFEST.json` con 55 archivos. Los hashes de los bloques CF-04/05/06 son históricos y quedan sustituidos por estos.
+- **Hashes vigentes (paquete construido desde `5ec8eba`):** monolito `b23dec6f52d2ef9927afd095911d5631233699c4e8cdc3b2911c32b2ff79a505` (9 584 líneas); app ZIP `76ce15099fec707f1c6e8f20b481b7bf81e56cfee07c0f17b1002f5f088eb368` (237 370 bytes); soporte académico `e98fd2f322c348951feeb955e2766516901c029bcb1035a33986d96183cd072b`; notebook `de090bc2bea2955f0eccc300daefaefe9898e3cedba7458f1ae0171fec9ecf43`; bundle `13dfd6dae2d0119fc313ef1b0222ab918b1b19fc4ea13eb92dbdbd48d7fb6cb4` (607 228 bytes); `MANIFEST.json` con 55 archivos. Los hashes de los bloques CF-04/05/06 son históricos y quedan sustituidos por estos.
 
 ## Verificaciones offline de aceptación (8-dic-2026)
 
@@ -314,8 +314,8 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 ## Rutas finales
 
 - Launcher real: `PC4\delivery\v16\ThesisAgentAI\Iniciar_ThesisAgent.bat`
-- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (9 584 líneas; SHA-256 `11f6ee11…`, release `52f1760`)
-- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `4f09d1ac…`, 237 385 bytes)
+- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (9 584 líneas; SHA-256 `11f6ee11…`, paquete `5ec8eba`)
+- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `4f09d1ac…`, 237 370 bytes)
 - Notebook .ipynb: `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `84c64ed6…`) y copia en `PC4\delivery\v16\academic-support\`
 - Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `94433926…`, 607 228 bytes)
 - Guía Colab: `PC4\delivery\v16\academic-support\GUIA_COLAB.md`
