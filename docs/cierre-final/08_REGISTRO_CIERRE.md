@@ -224,6 +224,7 @@ Siguiente acción / responsable:
 - **Gemini:** se unificó `response_format` sin `strict` en TaskSpec y auditoría (la documentación primaria consultada no confirma `strict` en el endpoint compatible); la validación local estricta sigue siendo la autoridad. Pruebas ajustadas.
 - **Integración analítica:** NB18/VIS17 ahora construye un TaskSpec de inspección explícito, el EvidencePack real y una tabla de 4 pruebas `offline_test` (R15 transporte/grounding, R16 herramientas, R18 control) con contrato de campos; NB26 muestra el manifiesto de integración y separa `offline_test`/`historical`/`live_authorized`. Se declara que no es diálogo vivo ni prueba causal de calidad. `scripts/build_integration_evidence.py` genera la evidencia ejecutando los tests; el bundle la incluye.
 - **Regresión:** modular `Ran 250 tests` OK; monolito `200 ran, 0 failures, 0 errors, 1 skipped`; paquete limpio `Ran 109 tests` OK, `uv pip check` compatible; notebook local 0 errores y 16 figuras.
+- **Hashes vigentes (post-remediación, release `52f1760`):** monolito `11f6ee11f6a4ecc9bf02dd624f18b26cda9fc3fff77f4f5b2ddf26edf3ead080` (9 584 líneas); app ZIP `4f09d1ac8301dac24b3c752def8342278d5a55e5c2116034cd35c3e67f70cd17` (235 014 bytes); soporte académico `ad0546ca1851ecba90bbfec4606addd372a5ca27fe9060fbe91edc7b3be27566`; notebook `84c64ed6281a78fca7177d2332734abaed37bf1f82cd685b63c0ed7f1b2d8ee7`; bundle `94433926a8adc9e7bade80a958199a007827ed259157926b436a71f8109d4324` (647 031 bytes); `MANIFEST.json` con 53 archivos. Los hashes de los bloques CF-04/05/06 son históricos y quedan sustituidos por estos.
 
 ## Decisiones y desviaciones
 
@@ -250,7 +251,8 @@ Registrar resultados por ID de 05, con PASS / FAIL / BLOCKED / PENDING / N/A jus
 | R09–R14 | PASS offline | `test_cf03_run_service`, `test_cf03_transport`, `test_cf03_export`, `verify_monolith` | 3.12.16 | CF-03.1/.5/.7 | Ruta viva no probada |
 | R15–R18 | PASS offline | `test_cf03_grounding`, `test_cf03_integration`, notebook NB18/NB22 | 3.12.16 | CF-03.2/.3, CF-05 | Transferencia a proveedor real no probada |
 | U01–U13 | PASS offline/headless | `test_cf04_gui`, launcher, `test_cf03_local` | 3.12.16 | CF-04.1–.4 | Revisión visual manual pendiente |
-| N01–N11, N13–N18 | PASS local | `test_cf05_notebook`; ejecución local y ZIP limpio (0 errores) | 3.12.16 | CF-05.1–.8 | Revisión visual manual pendiente |
+| N01–N11, N13–N16 | PASS local | `test_cf05_notebook`; ejecución local y ZIP limpio (0 errores) | 3.12.16 | CF-05.1–.8 | Revisión visual manual pendiente |
+| N17–N18 | PASS local | NB18/VIS17 con 4 pruebas `offline_test` (R15/R16/R18) y contrato de campos; NB26 manifiesto/modos; G2 pending | 3.12.16 | CF-05.4/.7, remediación | No es diálogo vivo |
 | N12 | PENDING | Colab remoto no ejecutado | — | — | Alex ejecuta con GUIA_COLAB |
 | D01–D05 | PASS | `test_cf06_distribution`; instalación limpia 108 OK; manifest verificado | 3.12.16 | CF-06.1–.2 | Sin auditoría CVE |
 | D06 | PASS candidato | Ciclo de cierre sin declarar aceptación | — | CF-08.1 | G2/G3 pendientes |
@@ -284,10 +286,10 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 ## Rutas finales
 
 - Launcher real: `PC4\delivery\v16\ThesisAgentAI\Iniciar_ThesisAgent.bat`
-- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (9 480 líneas; SHA-256 `0658ec61…`, release `a32120a`)
-- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `0655c91e…`, 232 439 bytes)
-- Notebook .ipynb: `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `5d93fa7e…`) y copia en `PC4\delivery\v16\academic-support\`
-- Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `9b24f892…`, 628 411 bytes)
+- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (9 584 líneas; SHA-256 `11f6ee11…`, release `52f1760`)
+- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `4f09d1ac…`, 235 014 bytes)
+- Notebook .ipynb: `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `84c64ed6…`) y copia en `PC4\delivery\v16\academic-support\`
+- Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `94433926…`, 647 031 bytes)
 - Guía Colab: `PC4\delivery\v16\academic-support\GUIA_COLAB.md`
 - Informe de pruebas de release: `evidencias/integration_manifest.json`, `evidencias/build_report.json`, `evidencias/RIESGOS_OP.md`
 - README: `PC4\delivery\v16\ThesisAgentAI\README.md`

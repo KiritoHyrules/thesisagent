@@ -1,8 +1,8 @@
 {
   "schema": "thesisagent_integration_evidence_v1",
-  "generated_at_utc": "2026-12-08T17:07:27.702718+00:00",
+  "generated_at_utc": "2026-12-08T17:17:18.083048+00:00",
   "mode": "offline_test",
-  "code_sha": "f2624677c90521c81812b816bda18547ca19562d",
+  "code_sha": "52f1760571b3f70a1fbf06c454da1a9d8c761a1c",
   "corpus_sha256": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba",
   "tests": [
     {

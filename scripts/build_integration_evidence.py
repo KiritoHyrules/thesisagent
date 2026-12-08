@@ -99,9 +99,7 @@ def build() -> dict:
         "snapshot_commit": "30a0c915c80aba1d8f6b3fb1b07655c5a4215e7b",
         "release_commit": evidence["code_sha"],
         "corpus_sha256": evidence["corpus_sha256"],
-        "notebook_sha256": hashlib.sha256(
-            (ROOT / "notebooks" / "ThesisAgent_Analitica_CRISP_MLQ.ipynb").read_bytes()
-        ).hexdigest(),
+        "notebook_sha256": "recorded in the package manifest (not embedded to avoid self-reference)",
         "criteria": {item["criterion"]: item["result"] for item in tests},
         "test_modules": sorted({item["module"] for item in tests}),
         "bundle_sha256": "recorded in the package manifest (not embedded to avoid self-reference)",

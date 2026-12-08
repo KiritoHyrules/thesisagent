@@ -1,12 +1,12 @@
 {
   "schema": "thesisagent_integration_manifest_v1",
   "spec_version": "v1.6",
-  "generated_at_utc": "2026-12-08T17:07:27.702718+00:00",
+  "generated_at_utc": "2026-12-08T17:17:18.083048+00:00",
   "mode": "offline_test",
   "snapshot_commit": "30a0c915c80aba1d8f6b3fb1b07655c5a4215e7b",
-  "release_commit": "f2624677c90521c81812b816bda18547ca19562d",
+  "release_commit": "52f1760571b3f70a1fbf06c454da1a9d8c761a1c",
   "corpus_sha256": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba",
-  "notebook_sha256": "5d93fa7eec01088f9ab16b058fc4e793d20552cb4cd0a9f7cae5d0c31fb0908f",
+  "notebook_sha256": "recorded in the package manifest (not embedded to avoid self-reference)",
   "criteria": {
     "R15": "PASS",
     "R16": "PASS",
