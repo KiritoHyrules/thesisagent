@@ -127,7 +127,7 @@ Siguiente acción / responsable:
 
 ### CF-03.4 — Preflight, consentimiento y ledger único (Done)
 - **Estado:** Done (O01, O02, O03). 2026-12-08.
-- **Preflight:** `src/operation.SessionConfig` exige modelo ratificado, confirmación Free Tier, consentimiento, RPM/TPM válidos, margen `R` verificado y autorización ≤ 18; vence a las 24 h. `evaluate_admission` aplica `L = 36 − usados 24 h`, `A = min(L, floor(0.8·R), autorización restante)` y exige 18: `R=20 → 16` (rechaza), `R=23 → 18` (admite), `R` desconocido o vencido → bloqueo.
+- **Preflight:** `src.operation.SessionConfig` exige modelo ratificado, confirmación Free Tier y consentimiento; no pide RPM/TPM/margen ni autorización numérica. `evaluate_admission` aplica `L = 36 - intentos_24h` y admite el run con `min(18, L)` mientras `L >= 3`; bloquea con `local_budget_exhausted` si no alcanza y conserva el modo local. La configuración no sensible persiste entre reinicios; la clave es opcional vía DPAPI o queda solo en memoria.
 - **Ledger:** `src/operation.Ledger` JSON versionado con escritura atómica + fsync, lock de escritura y lock de ejecución viva del SO (GUI/CLI comparten `%LOCALAPPDATA%\\ThesisAgentAI`), tope 18/run y 36/24 h, reserva **antes** del transporte y finalización después. Un intento pendiente cuenta como consumo incierto; ledger corrupto, reloj retrocedido o lock ocupado fallan cerrado sin reset. No guarda clave, consulta ni payload (solo tamaño).
 - **Integración:** `_Budget` registra cada intento cuando recibe el ledger; `run_service.execute_request` exige `SessionConfig` para cliente vivo, reevalúa dentro del lock y no crea directorio ni hace HTTP si se bloquea. La CLI es local por defecto y solo habilita vivo con `--live` + preflight explícito; una clave en el entorno sin `--live` produce aviso y modo local.
 - **Comando de prueba:** `tests.test_cf03_operation` → 15 OK; suite completa `Ran 186 tests`, OK. Canario sintético: ausente de `run.json`, `report.md`, traza, resultado y ledger; diagnóstico solo con tipo/estado HTTP.
@@ -218,13 +218,20 @@ Siguiente acción / responsable:
 - **Siguiente acción:** revisión de Alex, G2/G3 y decisión de release.
 
 ### Revisión senior PR #32 — remediación focalizada (8-dic-2026)
-- **GUI:** `SessionConfig.from_form`/`gui.build_session` adaptan los `Entry` de texto y el CLI al contrato entero estricto; `_apply_session` guarda la clave solo en memoria. Se eliminaron los valores históricos precargados (RPM/TPM/margen/autorización) y se exige declararlos. Pruebas: valores válidos, inválidos, margen desconocido, R=20 (16, rechaza), R=23 (admite), canario ausente del objeto de sesión.
+- **Histórico (sustituido por v1.6.1):** **GUI:** `SessionConfig.from_form`/`gui.build_session` adaptan los `Entry` de texto y el CLI al contrato entero estricto; `_apply_session` guarda la clave solo en memoria. Se eliminaron los valores históricos precargados (RPM/TPM/margen/autorización) y se exige declararlos. Pruebas: valores válidos, inválidos, margen desconocido, R=20 (16, rechaza), R=23 (admite), canario ausente del objeto de sesión.
 - **Reintentos:** `_Budget` comparte `run_transport_retries`; máximo **1** reintento por petición lógica y **2** por ejecución entre TaskSpecifier/S1/S2/auditorías. Se conservan deadline, contabilización previa al transporte y ledger. Pruebas actualizadas y nueva prueba de tope compartido.
 - **Ledger:** `load` valida esquema, tipos, IDs únicos, egress/status/usage, timestamp ISO, año, futuro y coherencia con `last_timestamp`; `count_since` ya no ignora entradas. Corrupción → `LedgerError` sin borrar ni reiniciar. Pruebas negativas en temporales.
 - **Gemini:** se unificó `response_format` sin `strict` en TaskSpec y auditoría (la documentación primaria consultada no confirma `strict` en el endpoint compatible); la validación local estricta sigue siendo la autoridad. Pruebas ajustadas.
 - **Integración analítica:** NB18/VIS17 ahora construye un TaskSpec de inspección explícito, el EvidencePack real y una tabla de 4 pruebas `offline_test` (R15 transporte/grounding, R16 herramientas, R18 control) con contrato de campos; NB26 muestra el manifiesto de integración y separa `offline_test`/`historical`/`live_authorized`. Se declara que no es diálogo vivo ni prueba causal de calidad. `scripts/build_integration_evidence.py` genera la evidencia ejecutando los tests; el bundle la incluye.
 - **Regresión:** modular `Ran 250 tests` OK; monolito `200 ran, 0 failures, 0 errors, 1 skipped`; paquete limpio `Ran 109 tests` OK, `uv pip check` compatible; notebook local 0 errores y 16 figuras.
-- **Hashes vigentes (paquete construido desde `5ec8eba`):** monolito `b23dec6f52d2ef9927afd095911d5631233699c4e8cdc3b2911c32b2ff79a505` (9 584 líneas); app ZIP `76ce15099fec707f1c6e8f20b481b7bf81e56cfee07c0f17b1002f5f088eb368` (237 370 bytes); soporte académico `e98fd2f322c348951feeb955e2766516901c029bcb1035a33986d96183cd072b`; notebook `de090bc2bea2955f0eccc300daefaefe9898e3cedba7458f1ae0171fec9ecf43`; bundle `13dfd6dae2d0119fc313ef1b0222ab918b1b19fc4ea13eb92dbdbd48d7fb6cb4` (607 228 bytes); `MANIFEST.json` con 55 archivos. Los hashes de los bloques CF-04/05/06 son históricos y quedan sustituidos por estos.
+- **Hashes vigentes (paquete construido desde `f8ed445`):** monolito `99a533728025186b75185fef99c3521ef31e6ad95260d2bc113cbb355f602107` (10 009 líneas); app ZIP `e179e046cb6c97f5df03717771e96b422fb03eb6af037effeabe5b6aac76255f` (242 268 bytes); soporte académico `a93e27e215395514e46c4b92b8a6824a6bc7cf3442a8235021cd9aebb9dd2da2` (1 056 152 bytes); notebook `de090bc2bea2955f0eccc300daefaefe9898e3cedba7458f1ae0171fec9ecf43`; bundle `13dfd6dae2d0119fc313ef1b0222ab918b1b19fc4ea13eb92dbdbd48d7fb6cb4` (607 228 bytes); `MANIFEST.json` con 56 archivos. Los hashes de los bloques CF-04/05/06 son históricos y quedan sustituidos por estos.
+
+### Simplificación de configuración y admisión automática (v1.6.1, 8-dic-2026)
+- **Configuración:** el diálogo pide solo clave, confirmación Free Tier y consentimiento; se eliminaron RPM, TPM, margen y autorización numérica de GUI, CLI y contrato. La configuración no sensible persiste entre reinicios (`%LOCALAPPDATA%/ThesisAgentAI/session.json`) y la clave se protege opcionalmente con DPAPI; sin DPAPI queda solo en memoria con aviso. Se puede eliminar la clave o toda la configuración.
+- **Admisión:** sin autorización por sesión; `L = 36 - intentos_24h`, presupuesto `min(18, L)`, mínimo 3 para iniciar. Varias investigaciones consecutivas reutilizan la misma sesión; el ledger no se reinicia. Pacing fijo 12 inicios/min y 5 s; volumen 256 KiB/min.
+- **UX:** estados y etapas con etiquetas amigables, actividad real desde el pipeline, reset de vista por ejecución, aviso de corpus (119 documentos, snapshot 2026-11-30, sin búsqueda en vivo) y exportación del resultado visible.
+- **Pruebas:** `test_session_store`, dos corridas consecutivas, consulta con contexto opcional vacío, error→nueva corrida, agotamiento local, preservación de parciales, integridad del ledger, actividad real, exportación correcta y seguridad de la clave.
+- **Regresión v1.6.1:** modular `Ran 271 tests` OK (1 skip DPAPI no aplicable); monolito `221 ran, 0 failures, 0 errors, 2 skipped`; paquete `Ran 110 tests` OK.
 
 ## Verificaciones offline de aceptación (8-dic-2026)
 
@@ -232,7 +239,7 @@ Siguiente acción / responsable:
 - **GUI visual:** se abrió la ventana real con Tk y se capturó a 1040×760. Se corrigió el layout detectado (el campo de consulta empujaba los botones fuera de vista y las filas de acceso/avanzadas se cortaban). Capturas locales `results/qa/gui_window*.png` inspeccionadas; no se versionan por incluir el escritorio. Texto legible, botones visibles, pestañas y scroll del campo presentes.
 - **Notebook visual:** `scripts/audit_notebook_visuals.py` verificó **16 figuras** para **18 familias VIS** sin añadir figuras; solo `VIS02–VIS04` comparten una figura de 4 paneles. `missing_vis=[]`; auditoría en `results/qa/notebook_visual_audit.json` y hoja de contacto local. Se corrigió VIS10 (panel de líneas ilegible) a barra única + tabla de líneas; se preservaron las demás figuras.
 - **Dependencias:** `pip-audit 2.10.1` sobre app/lock/analítico. Analítico: 0 hallazgos. App/lock: `pillow 10.4.0` (69 avisos, dependencia de CAMEL con `pillow<11`; el producto no carga imágenes/PDF) y `diskcache 5.6.3` (pickle de caché local, sin entrada remota ni caché de LLM). No se actualizaron dependencias; riesgo residual con límite en `results/qa/vulnerability_review.md`.
-- **Manifiestos y ZIP:** paquete de 55 archivos, manifest sin auto-hash, hashes verificados tras extraer, sin entradas absolutas/`..`/`.venv`/`.git`/holdout/ledger/caches; escaneo de patrones sin coincidencias. Bundle Colab allowlisted con 34 archivos.
+- **Manifiestos y ZIP:** paquete de 56 archivos, manifest sin auto-hash, hashes verificados tras extraer, sin entradas absolutas/`..`/`.venv`/`.git`/holdout/ledger/caches; escaneo de patrones sin coincidencias. Bundle Colab allowlisted con 34 archivos.
 - **OP01–OP22:** matriz reconciliada en `evidencias/RIESGOS_OP.md`; OP15/OP17 siguen abiertos por Colab/demo viva; OP07/OP14 con controles locales; riesgo de dependencias registrado; no se declara riesgo cero.
 
 ## Instrucciones de aceptación G3 — Google Colab (Alex)
@@ -314,14 +321,14 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 ## Rutas finales
 
 - Launcher real: `PC4\delivery\v16\ThesisAgentAI\Iniciar_ThesisAgent.bat`
-- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (9 584 líneas; SHA-256 `11f6ee11…`, paquete `5ec8eba`)
-- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `4f09d1ac…`, 237 370 bytes)
-- Notebook .ipynb: `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `84c64ed6…`) y copia en `PC4\delivery\v16\academic-support\`
-- Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `94433926…`, 607 228 bytes)
+- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (10 009 líneas; SHA-256 `99a53372…`, construido desde `f8ed445`)
+- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `e179e046…`, 242 268 bytes)
+- Notebook .ipynb: `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `de090bc2…`) y copia en `PC4\delivery\v16\academic-support\`
+- Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `13dfd6da…`, 607 228 bytes)
 - Guía Colab: `PC4\delivery\v16\academic-support\GUIA_COLAB.md`
 - Informe de pruebas de release: `evidencias/integration_manifest.json`, `evidencias/build_report.json`, `evidencias/RIESGOS_OP.md`
 - README: `PC4\delivery\v16\ThesisAgentAI\README.md`
-- Manifiesto: `PC4\delivery\v16\ThesisAgentAI\MANIFEST.json` (52 archivos, sin auto-hash)
+- Manifiesto: `PC4\delivery\v16\ThesisAgentAI\MANIFEST.json` (56 archivos, sin auto-hash)
 
 ## Evidencia de V03 y pendientes científicos
 
@@ -351,7 +358,7 @@ Preservar 08 existente al importar por diff. Registrar políticas nuevas y su co
 
 | Evidencia de aceptación | Estado inicial | Resultado real / enlace seguro |
 |---|---|---|
-| Preflight Free Tier sin facturación confirmado por Alex, modelo, fecha, límites y margen suficientes; sin ID cuenta/clave | PENDIENTE | — |
+| Configuración única (Free Tier + consentimiento) confirmada por Alex, modelo, fecha y capacidad local disponibles; sin ID cuenta/clave | PENDIENTE | — |
 | Ledger compartido GUI/CLI, persistencia, lock y guardas; pruebas con reloj/transporte | PENDIENTE | — |
 | Retry y errores clasificados; telemetría sin secretos y faltantes diferenciados | PENDIENTE | — |
 | Pruebas de ausencia de red en arranque, local, exportación y notebook | PENDIENTE | — |
