@@ -133,3 +133,13 @@ Los nuevos criterios de v1.2 se verifican conforme a 09. Reutilizar tests y fixt
 ## Regla de aceptación v1.4: evidencia proporcional
 
 La matriz conserva 69 IDs, no 69 suites, tareas o documentos. Un test integrado puede cubrir varios criterios si prueba cada condición; una captura no sustituye el test. Agrupar R01–R08 en diagnóstico/contrato; R09–R18 en integración, seguridad e integridad; O01–O12 en transporte/admisión; U01–U13 en revisión funcional; N01–N18/O13 en notebook; D/O14 en empaquetado. Registrar `PASS`, `FAIL`, `BLOCKED`, `PENDING` o `N/A` solo cuando cláusula condicional lo permita, con evidencia, versión y fecha. No cambiar criterios para aprobar; no omitir controles de Grounding AutoGen por etiqueta ni marcar G2 con fixtures. R15/R18 comprueban la exigencia de PC4 de Grounding (AutoGen) en el camino real con función determinista o bloqueo documentado; no afirmar que todos los roles sean agentes LLM. G2 requiere propuesta sustantiva y validación real, no solo diálogo; G3 requiere Colab real. Un hallazgo metodológico negativo es evidencia válida, pero un gate de integración no puede aprobarse por una excepción. Ver 11 para auditoría de diseño, no otro gate.
+
+
+## Evidencia UI v1.7 (8-dic-2026)
+
+- **U/O ejecutados con la app real:** scripts/ui_review.py lanzó la ventana y capturó 14 pantallas en 
+esults/qa/ui/ (inicio, configuración, procesamiento, antecedentes local, gráfico léxico, resultado completo con fixture declarado, propuesta, validación, actividad, actividad real offline, parcial/aclaración, error/recuperación, segunda investigación y reapertura persistida). No son mockups.
+- **O10/UX:** acción principal única («Analizar mi idea»), secundaria clara, contexto opcional plegado, estados de error con recuperación, sin códigos internos ni RPM/TPM/margen en la UI principal, y exportación del resultado visible.
+- **Seguridad de clave:** prueba real de ida y vuelta DPAPI (no omitida) y reapertura con clave protegida; la clave nunca se escribe en texto plano.
+- **Analítica:** las barras y la cobertura se calculan desde el EvidencePack del run visible y se rotulan como similitud TF-IDF, no probabilidad ni calidad; la actividad usa eventos reales del pipeline.
+- **Límite:** G2 vivo, G3 Colab remoto reconciliado y la revisión visual humana final siguen pendientes; G4 no se declara aceptado.
