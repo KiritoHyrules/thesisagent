@@ -214,7 +214,7 @@ Siguiente acción / responsable:
 - **Paquete:** `PC4/delivery/v16/` con app ZIP, soporte académico, manifest, integration manifest, OP01–22 y guía. Hashes en CF-06.
 - **Gates:** G0 PASS; G1 offline PASS; G2 BLOCKED (Alex); G3 local PASS / Colab PENDING; G4 candidato con pendientes explícitos.
 - **Declaración:** el producto local, la distribución monolítica y el notebook analítico están implementados y verificados offline. La conversación viva y Colab remoto no se ejecutaron; la revisión visual manual está pendiente. No se afirma aprobación de tesis, superioridad multiagente ni disponibilidad de cuota.
-- **PR:** preparado para revisión; no fusionado.
+- **PR:** #32 `https://github.com/KiritoHyrules/thesisagent/pull/32` (abierto, no fusionado, 69 archivos).
 - **Siguiente acción:** revisión de Alex, G2/G3 y decisión de release.
 
 ## Decisiones y desviaciones
