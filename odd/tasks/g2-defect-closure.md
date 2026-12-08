@@ -16,18 +16,19 @@ Objetivo: corregir los defectos concretos revelados por el run real `b8a2418b803
 
 ## Tasks
 
-- [ ] T1. Fixture del run real (copia etiquetada) y auditoría.
-- [ ] T2. `src/constraints.py` + normalización en TaskSpecifier + validación y pruebas DEV01.
-- [ ] T3. Suficiencia de evidencia (contenido, autores, advertencia determinista) y pruebas.
-- [ ] T4. Transferencia de hallazgos a S2 y trazabilidad del grounding correctivo.
-- [ ] T5. UI Resumen (propuesta/viabilidad/riesgos/acciones) y telemetría en Actividad.
-- [ ] T6. UI Propuesta (secciones, alternativas, cronograma, referencias, scores).
-- [ ] T7. Informe Markdown legible, validación en español y distinción determinista/semántica; PARTIAL y reintento.
-- [ ] T8. Pruebas offline nuevas/actualizadas y capturas reales.
-- [ ] T9. Rebuild monolito/distribución, hashes/manifiestos, docs, PR #32 y `.venv`.
+- [x] T1. Fixture del run real (copia etiquetada) y auditoría.
+- [x] T2. `src/constraints.py` + normalización en TaskSpecifier + validación y pruebas DEV01.
+- [x] T3. Suficiencia de evidencia (contenido, autores, advertencia determinista) y pruebas.
+- [x] T4. Transferencia de hallazgos a S2 y trazabilidad del grounding correctivo.
+- [x] T5. UI Resumen (propuesta/viabilidad/riesgos/acciones) y telemetría en Actividad.
+- [x] T6. UI Propuesta (secciones, alternativas, cronograma, referencias, scores).
+- [x] T7. Informe Markdown legible, validación en español y distinción determinista/semántica; PARTIAL y reintento.
+- [x] T8. Pruebas offline nuevas/actualizadas y capturas reales.
+- [x] T9. Rebuild monolito/distribución, hashes/manifiestos, docs, PR #32 y `.venv`.
 
 ## Log
 
 - L1 (solicitud, verbatim resumida): «Cierre focalizado de defectos concretos revelados por la aceptación real, no una nueva fase de expansión… auditar el run real… corregir restricciones de lenguaje natural… suficiencia de evidencia… grounding correctivo… resumen centrado en propuesta… cronograma real… referencias resueltas… validaciones en español… PARTIAL y continuación… usar el run real como fixture… no consumir Gemini… reconstruir distribución y monolito… PR #32… no merge ni G4».
 - L2: Run real auditado: `constraints={months:null,budget:null,data_access:null,data_constraints:[]}`; 5 documentos con `abstract=null`; validación inicial 3 hallazgos (1 CRITICAL) y grounding correctivo 0 hints; S2 recibió solo códigos, no acciones; informe imprime el cronograma como `dict` de Python.
 - L3: Causa raíz de restricciones: `specify_task` sobrescribe `constraints` con `request.get(...)` y el esquema del TaskSpecifier no incluye constraints; el formulario estaba vacío y las restricciones solo vivían en el texto/scope.
+- L4 (2026-12-08): P0/P1 implementados y verificados. Restricciones normalizadas con fuentes/conflictos; contenido de evidencia y advertencias; transferencia de hallazgos a S2; resumen/propuesta/tablas/informe/validación en español; fixture real etiquetado y 20 capturas. Regresión 291/241/110. Distribución desde `89731a7`: monolito `07f5271c…` (11 756 líneas), app `fc8351bb…` (263 103 B), académico `f0e5150b…`, manifiesto 59. `.venv` de la distribución preparado. G2 favorable funcional; G4 pendiente; sin merge.

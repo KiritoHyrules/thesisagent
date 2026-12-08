@@ -168,3 +168,15 @@ Worker único y cola ya definidos: no implementar streaming, cancelación forzad
 **Evidencia visual real.** `scripts/ui_review.py` ejecuta la app y captura `results/qa/ui/`: inicio, configuración, procesamiento, antecedentes local, gráfico léxico, resultado completo (fixture declarado), propuesta, validación, actividad real (pipeline offline sin cliente), parcial/aclaración, error/recuperación, segunda investigación y reapertura con DPAPI. Las capturas provienen de la ventana ejecutada (PrintWindow), no de mockups.
 
 **Pruebas.** La suite modular queda en 276 casos (1 skip de DPAPI no aplicable), el monolito en 226 y el paquete en 110. Se añadieron pruebas de gráfico/cobertura reales, reset de métricas en error, nueva investigación, estilo primario y roundtrip DPAPI real. G2 sigue pendiente y G4 no se declara aceptado; corpus, holdout, V03 y notebook no se modificaron.
+
+## 11. Cierre de defectos G2 v1.8 (8-dic-2026)
+
+El run real `b8a2418b803e42a4a619f9881d0d5d4e` (PARTIAL/REVISE) se conserva como evidencia y como fixture de presentación etiquetado; no se repite ni se presenta como SUCCESS.
+
+- **Restricciones:** la normalización determinista combina formulario y texto explícito en `months`, `budget` (incluido S/0), `data_access`, `data_constraints` y `hardware`. Registra `constraint_sources` (formulario, texto, inferido, desconocido) y `constraint_conflicts`; `plan_within_months` se calcula cuando hay plazo. No inventa valores.
+- **Evidencia:** el EvidencePack informa documentos con/sin resumen y la UI advierte cuando ningún documento tiene contenido inspeccionable. La similitud TF-IDF no se presenta como pertinencia ni verificación científica; las referencias muestran metadatos y la columna «Resumen».
+- **Grounding correctivo:** cada hallazgo se transfiere a S2 con código, severidad, mensaje y acción (`corrective_brief`), y la traza explica los 0 hints sin forzar PASS.
+- **Resumen:** propuesta, viabilidad, riesgos y acciones; la telemetría de API se movió a Actividad. Se eliminó la duplicación de estado.
+- **Propuesta:** secciones visuales para pregunta, objetivo, metodología y datos; alternativas con razón, supuestos y limitaciones; cronograma como tabla; referencias resueltas; scores con 3 decimales y JSON intacto.
+- **Informe/validación:** Markdown renderizado sin sintaxis innecesaria; validación en español con severidad, problema y acción, separando validación determinista de auditoría semántica. Los resultados PARTIAL/REVISE explican cómo continuar y habilitan «Reintentar» solo con nuevas precisiones.
+- **Evidencia visual:** 20 capturas en `results/qa/ui/` (incluye seis del run real como fixture declarado). Regresión: 291 modulares, 241 monolito, 110 paquete (1 skip de fixture no empaquetado).

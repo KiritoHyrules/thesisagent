@@ -144,3 +144,12 @@ esults/qa/ui/ (inicio, configuración, procesamiento, antecedentes local, gráfi
 - **Analítica:** las barras y la cobertura se calculan desde el EvidencePack del run visible y se rotulan como similitud TF-IDF, no probabilidad ni calidad; la actividad usa eventos reales del pipeline.
 - **G3 reconciliado:** notebook de090bc2… y bundle 13dfd6da… sin cambios; los módulos analíticos del bundle son byte-idénticos al repo y solo difieren transporte/admisión y un observador de traza aditivo. La corrida Colab (26 celdas, 16 figuras, 4/4 pruebas) se conserva sin repetirla.
 - **Límite:** G2 vivo, G3 Colab remoto reconciliado y la revisión visual humana final siguen pendientes; G4 no se declara aceptado.
+
+## Evidencia del cierre G2 v1.8 (8-dic-2026)
+
+- **Run real auditado:** `b8a2418b803e42a4a619f9881d0d5d4e` (PARTIAL/REVISE) con 10 intentos, 2 sesiones, 39 925 tokens, 17 eventos y control K PASS; se conserva sin modificar y se usa como fixture etiquetado.
+- **Restricciones:** DEV01 normaliza 4 meses, S/0 y datos públicos; `plan_within_months` deja de ser null. Conflictos formulario/texto se reportan como WARNING.
+- **Evidencia:** 0/5 documentos con resumen se comunica como advertencia determinista y limitación; no se atribuyen métodos ni conclusiones a contenido no inspeccionado.
+- **Grounding:** los hallazgos iniciales (incluido `DATA_AVAILABILITY_RISK`) se transfieren a S2 con sus acciones; el estado sigue REVISE/PARTIAL.
+- **UI:** resumen propuesta/viabilidad/riesgos/acciones, telemetría en Actividad, propuesta por secciones, alternativas, cronograma y referencias en tablas, informe legible y validación en español.
+- **Límite:** G2 favorable como demostración funcional de v1.7; G4 no aceptado; sin merge.
