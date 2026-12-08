@@ -133,6 +133,61 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(LedgerError):
             self.ledger.load(now=NOW - timedelta(minutes=10))
 
+    def test_invalid_entries_fail_closed_without_touching_the_file(self):
+        base = {
+            "attempt_id": "a" * 32,
+            "timestamp": NOW.isoformat(),
+            "run_id": "RUN1",
+            "attempt_index": 1,
+            "phase": "provider_request",
+            "model": "gemini-3.1-flash-lite",
+            "payload_bytes": 10,
+            "egress": "pending",
+            "http_status": None,
+            "usage": None,
+        }
+        variants = {
+            "not object": ["not-a-dict"],
+            "missing id": [{**base, "attempt_id": None}],
+            "duplicate id": [base, dict(base)],
+            "bad index": [{**base, "attempt_index": "1"}],
+            "negative bytes": [{**base, "payload_bytes": -1}],
+            "bad egress": [{**base, "egress": "weird"}],
+            "bad status": [{**base, "http_status": "200"}],
+            "bad usage": [{**base, "usage": "tokens"}],
+            "bad timestamp": [{**base, "timestamp": "ayer"}],
+            "old timestamp": [{**base, "timestamp": "2019-01-01T00:00:00+00:00"}],
+            "future timestamp": [{**base, "timestamp": (NOW + timedelta(hours=2)).isoformat()}],
+        }
+        for name, entries in variants.items():
+            with self.subTest(name=name):
+                last = entries[-1].get("timestamp") if isinstance(entries[-1], dict) else NOW.isoformat()
+                self.path.write_text(
+                    json.dumps({"schema_version": 1, "entries": entries, "last_timestamp": last}),
+                    encoding="utf-8",
+                )
+                before = self.path.read_bytes()
+                with self.assertRaises(LedgerError):
+                    self.ledger.load(now=NOW)
+                with self.assertRaises(LedgerError):
+                    self.ledger.count_since(NOW - timedelta(hours=1), now=NOW)
+                self.assertEqual(self.path.read_bytes(), before)
+
+    def test_last_timestamp_must_cover_entries(self):
+        entry = {
+            "attempt_id": "b" * 32, "timestamp": NOW.isoformat(), "run_id": "RUN1",
+            "attempt_index": 1, "phase": "provider_request", "model": "gemini-3.1-flash-lite",
+            "payload_bytes": 10, "egress": "pending", "http_status": None, "usage": None,
+        }
+        for last in (None, (NOW - timedelta(hours=1)).isoformat()):
+            with self.subTest(last=last):
+                self.path.write_text(
+                    json.dumps({"schema_version": 1, "entries": [entry], "last_timestamp": last}),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(LedgerError):
+                    self.ledger.load(now=NOW)
+
     def test_window_and_run_caps(self):
         for index in range(36):
             self.reserve(run_id=f"R{index}", now=NOW - timedelta(minutes=1))

@@ -170,23 +170,22 @@ class FrameworkTests(unittest.TestCase):
         request = {"request_id": "synthetic", "query": "Assess fixture coverage", "months": 4}
         task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
         result, calls = self.run_mock(request, (
-            task, 503, 503, "Instruction: Check the records.\nInput: Use E1.",
+            task, 503, "Instruction: Check the records.\nInput: Use E1.",
             "Solution: E1 is present.\nNext request.",
             "Instruction: Check access.\nInput: Use E1.",
             "Solution: No access decision is implied.\nNext request.",
             "<CAMEL_TASK_DONE>",
         ), max_calls=8)
         self.assertEqual(result["session"].reason, CloseReason.LOCAL_CLOSE)
-        self.assertEqual((result["session"].pairs, result["session"].calls, result["llm_calls"]), (2, 5, 8))
-        self.assertEqual([t for t, _ in calls], [0, 5, 10, 20, 25, 30, 35, 40])
+        self.assertEqual((result["session"].pairs, result["session"].calls, result["llm_calls"]), (2, 5, 7))
+        self.assertEqual([t for t, _ in calls], [0, 5, 10, 15, 20, 25, 30])
         self.assertEqual(calls[1][1], calls[2][1])
-        self.assertEqual(calls[2][1], calls[3][1])
 
-    def test_503_retries_stop_at_attempt_and_time_limits(self):
+    def test_503_retries_stop_after_one_transport_retry(self):
         request = {"request_id": "synthetic", "query": "Assess fixture coverage"}
         task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
         for limits, expected_starts, reason in (
-            ({}, [0, 5, 10, 20], CloseReason.TURN_FAILED),
+            ({}, [0, 5, 10], CloseReason.TURN_FAILED),
             ({"max_calls": 2}, [0, 5], CloseReason.CALL_LIMIT),
             ({"max_seconds": 10}, [0, 5], CloseReason.TIME_LIMIT),
         ):
@@ -203,28 +202,43 @@ class FrameworkTests(unittest.TestCase):
         task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
         flight_timeouts = []
         result, calls = self.run_mock(request, (
-            task, (25, None), (1, 503), "Instruction: Inspect E1.\nInput: E1.",
+            task, (25, None), "Instruction: Inspect E1.\nInput: E1.",
             "Solution: E1 is present.\nNext request.",
-            "Instruction: Check access.\nInput: E1.",
+            (1, 503), "Instruction: Check access.\nInput: E1.",
             "Solution: E1 does not establish access.\nNext request.",
             "<CAMEL_TASK_DONE>",
         ), max_calls=8, max_seconds=180, timeouts=flight_timeouts)
         self.assertEqual(result["session"].reason, CloseReason.LOCAL_CLOSE)
         self.assertEqual((result["session"].pairs, result["session"].calls, result["llm_calls"]), (2, 5, 8))
-        self.assertEqual([t for t, _ in calls], [0, 5, 35, 46, 51, 56, 61, 66])
+        self.assertEqual([t for t, _ in calls], [0, 5, 35, 40, 45, 56, 61, 66])
         self.assertEqual(flight_timeouts, [{25}] * 8)
         self.assertEqual(len(result["attempts"]), 8)
         self.assertEqual(
-            [(a["duration_s"], a["error_type"], a["http_status"]) for a in result["attempts"][1:3]],
+            [(a["duration_s"], a["error_type"], a["http_status"]) for a in (result["attempts"][1], result["attempts"][4])],
             [(25, "APITimeoutError", None), (1, "InternalServerError", 503)],
         )
         self.assertNotIn("diagnostic", result)
+
+    def test_run_wide_retry_cap_is_shared_across_logical_requests(self):
+        request = {"request_id": "synthetic", "query": "Assess fixture coverage"}
+        task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
+        result, calls = self.run_mock(request, (
+            task, 503, "Instruction: Inspect E1.\nInput: E1.",
+            "Solution: E1 is present.\nNext request.",
+            503, "Instruction: Check access.\nInput: E1.",
+            "Solution: E1 does not establish access.\nNext request.",
+            503, "Unexpected extra retry",
+        ), max_calls=9)
+        self.assertEqual([t for t, _ in calls], [0, 5, 10, 15, 20, 30, 35, 40])
+        self.assertEqual(result["llm_calls"], 8)
+        self.assertEqual((result["session"].reason, result["session"].pairs), (CloseReason.TURN_FAILED, 2))
+        self.assertEqual(result["diagnostic"]["http_status"], 503)
 
     def test_timeout_distinguishes_retry_exhaustion_from_global_deadline(self):
         request = {"request_id": "synthetic", "query": "Assess fixture coverage"}
         task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
         for seconds, responses, starts, caps, reason in (
-            (180, ((25, None), (25, None), (25, None)), [0, 5, 35, 70], [25] * 4, CloseReason.TURN_FAILED),
+            (180, ((25, None), (25, None), (25, None)), [0, 5, 35], [25] * 3, CloseReason.TURN_FAILED),
             (9, ((4, None),), [0, 5], [9, 4], CloseReason.TIME_LIMIT),
             (12, ((2, None),), [0, 5], [12, 7], CloseReason.TIME_LIMIT),
         ):
@@ -244,8 +258,8 @@ class FrameworkTests(unittest.TestCase):
         request = {"request_id": "synthetic", "query": "Assess fixture coverage"}
         task = '{"research_interest":"traffic","scope":"fixture","unknowns":[],"clarification_questions":[]}'
         for cap, statuses, starts, reason in (
-            (8, [200, 503, None, 503], [0, 5, 12, 25], CloseReason.TURN_FAILED),
-            (3, [200, 503, None], [0, 5, 12], CloseReason.CALL_LIMIT),
+            (8, [200, 503, None], [0, 5, 12], CloseReason.TURN_FAILED),
+            (3, [200, 503, None], [0, 5, 12], CloseReason.TURN_FAILED),
         ):
             with self.subTest(cap=cap):
                 result, calls = self.run_mock(request, (

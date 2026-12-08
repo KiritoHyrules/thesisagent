@@ -112,6 +112,20 @@ def _safe_http_url(value) -> str | None:
     return value if parsed.scheme in {"http", "https"} and parsed.netloc else None
 
 
+def build_session(values: dict, *, now=None) -> SessionConfig:
+    """Turn raw GUI/CLI text into a typed session without trusting historical quotas."""
+    return SessionConfig.from_form(
+        model="gemini-3.1-flash-lite",
+        rpm=values.get("rpm"),
+        tpm=values.get("tpm"),
+        daily_margin=values.get("daily_margin"),
+        authorized_attempts=values.get("authorized_attempts"),
+        free_tier_confirmed=values.get("free_tier_confirmed") is True,
+        consent_accepted=values.get("consent_accepted") is True,
+        now=now,
+    )
+
+
 class App:
     """Single-window application; requires an existing Tk root."""
 
@@ -357,15 +371,19 @@ class App:
         fields = ttk.Frame(frame)
         fields.pack(fill="x", pady=(8, 0))
         entries = {}
-        for row, (label, key, default) in enumerate(
-            (("RPM efectivo", "rpm", "15"), ("TPM efectivo", "tpm", "250000"),
-             ("Margen diario R", "margin", ""), ("Intentos autorizados (máx. 18)", "authorize", "18"))
+        for row, (label, key) in enumerate(
+            (("RPM efectivo (AI Studio)", "rpm"), ("TPM efectivo (AI Studio)", "tpm"),
+             ("Margen diario R verificado", "daily_margin"), ("Intentos autorizados (máx. 18)", "authorized_attempts"))
         ):
             ttk.Label(fields, text=label).grid(row=row, column=0, sticky="w")
             entry = ttk.Entry(fields, width=14)
-            entry.insert(0, default)
             entry.grid(row=row, column=1, sticky="w", padx=(8, 20))
             entries[key] = entry
+        ttk.Label(
+            fields,
+            text="No se asumen límites históricos: copia los valores vigentes de AI Studio.",
+            foreground="#444444",
+        ).grid(row=4, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         links = ttk.Frame(frame)
         links.pack(anchor="w", pady=(8, 0))
@@ -384,30 +402,32 @@ class App:
         ).pack(anchor="w", pady=(6, 0))
 
         def save() -> None:
-            key = key_entry.get().strip()
+            values = {
+                "rpm": entries["rpm"].get(),
+                "tpm": entries["tpm"].get(),
+                "daily_margin": entries["daily_margin"].get(),
+                "authorized_attempts": entries["authorized_attempts"].get(),
+                "free_tier_confirmed": free.get(),
+                "consent_accepted": consent.get(),
+            }
             try:
-                session = SessionConfig.create(
-                    model="gemini-3.1-flash-lite",
-                    rpm=entries["rpm"].get(),
-                    tpm=entries["tpm"].get(),
-                    daily_margin=entries["margin"].get() or None,
-                    authorized_attempts=entries["authorize"].get(),
-                    free_tier_confirmed=free.get(),
-                    consent_accepted=consent.get(),
-                )
+                self._apply_session(values, key_entry.get())
             except OperationError as error:
                 self._message("Configuración incompleta", str(error))
                 return
-            if not key:
-                self._message("Falta la clave", "Introduce tu clave de Gemini para la sesión viva.")
-                return
-            self.session = session
-            self._api_key = key
             key_entry.delete(0, "end")
-            self.status.configure(text=f"Sesión viva autorizada ({session.authorized_attempts} intentos)")
             window.destroy()
 
         ttk.Button(frame, text="Guardar sesión", command=save).pack(anchor="e", pady=(10, 0))
+
+    def _apply_session(self, values: dict, key: str) -> None:
+        """Validate the form, keep the key only in memory and update the status line."""
+        if not isinstance(key, str) or not key.strip():
+            raise OperationError("missing_key")
+        session = build_session(values)
+        self.session = session
+        self._api_key = key.strip()
+        self.status.configure(text=f"Sesión viva autorizada ({session.authorized_attempts} intentos)")
 
     # ---------------------------------------------------------------- running
     def _start_local(self) -> None:

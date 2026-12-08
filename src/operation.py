@@ -57,6 +57,25 @@ def _parse(value: Any) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def _strict_int(value: Any, field: str, *, minimum: int | None = None, allow_none: bool = False) -> int | None:
+    """Parse a form value without weakening the internal integer contract."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        if allow_none:
+            return None
+        raise OperationError(f"missing_{field}")
+    if isinstance(value, bool):
+        raise OperationError(f"invalid_{field}")
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        number = int(value.strip())
+    else:
+        raise OperationError(f"invalid_{field}")
+    if minimum is not None and number < minimum:
+        raise OperationError(f"invalid_{field}")
+    return number
+
+
 @dataclass(frozen=True)
 class SessionConfig:
     """Non-secret, in-memory confirmation of one live session."""
@@ -69,6 +88,31 @@ class SessionConfig:
     confirmed_at: datetime
     free_tier_confirmed: bool
     consent_accepted: bool
+
+    @classmethod
+    def from_form(
+        cls,
+        *,
+        model: str,
+        rpm: Any,
+        tpm: Any,
+        daily_margin: Any,
+        authorized_attempts: Any,
+        free_tier_confirmed: bool,
+        consent_accepted: bool,
+        now: datetime | None = None,
+    ) -> "SessionConfig":
+        """Adapter for GUI Entry / CLI text values; the stored object stays typed."""
+        return cls.create(
+            model=model,
+            rpm=_strict_int(rpm, "rpm", minimum=1),
+            tpm=_strict_int(tpm, "tpm", minimum=1),
+            daily_margin=_strict_int(daily_margin, "daily_margin", minimum=0, allow_none=True),
+            authorized_attempts=_strict_int(authorized_attempts, "authorization", minimum=1),
+            free_tier_confirmed=free_tier_confirmed,
+            consent_accepted=consent_accepted,
+            now=now,
+        )
 
     @classmethod
     def create(
@@ -223,12 +267,61 @@ class Ledger:
             or not isinstance(data.get("entries"), list)
         ):
             raise LedgerError("ledger_corrupt")
+        moment_now = (now or utcnow()).astimezone(timezone.utc)
         last = data.get("last_timestamp")
         if last is not None:
             moment = _parse(last)
-            if (now or utcnow()) < moment - timedelta(seconds=CLOCK_TOLERANCE_SECONDS):
+            if moment_now < moment - timedelta(seconds=CLOCK_TOLERANCE_SECONDS):
                 raise LedgerError("clock_rollback")
+        self._validate_entries(data["entries"], moment_now, data.get("last_timestamp"))
         return data
+
+    def _validate_entries(self, entries: list, now: datetime, last_raw: Any) -> None:
+        """Reject any malformed, mistyped or temporally incoherent entry (fail closed)."""
+        seen: set[str] = set()
+        latest = None
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise LedgerError("ledger_corrupt")
+            attempt_id = entry.get("attempt_id")
+            run_id = entry.get("run_id")
+            phase = entry.get("phase")
+            model = entry.get("model")
+            if not isinstance(attempt_id, str) or not attempt_id or attempt_id in seen:
+                raise LedgerError("ledger_corrupt")
+            seen.add(attempt_id)
+            if not isinstance(run_id, str) or not run_id:
+                raise LedgerError("ledger_corrupt")
+            if not isinstance(phase, str) or not phase:
+                raise LedgerError("ledger_corrupt")
+            if not isinstance(model, str) or not model:
+                raise LedgerError("ledger_corrupt")
+            index = entry.get("attempt_index")
+            if isinstance(index, bool) or not isinstance(index, int) or index < 1:
+                raise LedgerError("ledger_corrupt")
+            payload = entry.get("payload_bytes")
+            if isinstance(payload, bool) or not isinstance(payload, int) or payload < 0:
+                raise LedgerError("ledger_corrupt")
+            if entry.get("egress") not in {"pending", "ok", "error"}:
+                raise LedgerError("ledger_corrupt")
+            status = entry.get("http_status")
+            if status is not None and (isinstance(status, bool) or not isinstance(status, int)):
+                raise LedgerError("ledger_corrupt")
+            usage = entry.get("usage")
+            if usage is not None and not isinstance(usage, dict):
+                raise LedgerError("ledger_corrupt")
+            timestamp = _parse(entry.get("timestamp"))
+            if timestamp > now + timedelta(seconds=CLOCK_TOLERANCE_SECONDS):
+                raise LedgerError("ledger_corrupt")
+            if timestamp.year < 2020:
+                raise LedgerError("ledger_corrupt")
+            latest = timestamp if latest is None else max(latest, timestamp)
+        if latest is not None and last_raw is not None:
+            last = _parse(last_raw)
+            if last < latest - timedelta(seconds=CLOCK_TOLERANCE_SECONDS):
+                raise LedgerError("ledger_corrupt")
+        elif latest is not None and last_raw is None:
+            raise LedgerError("ledger_corrupt")
 
     def _save(self, data: dict, now: datetime) -> None:
         data["last_timestamp"] = _iso(now)
@@ -250,7 +343,7 @@ class Ledger:
 
     def count_since(self, threshold: datetime, *, now: datetime | None = None) -> int:
         data = self.load(now=now)
-        return sum(1 for entry in data["entries"] if isinstance(entry, dict) and _entry_time(entry) >= threshold)
+        return sum(1 for entry in data["entries"] if _parse(entry["timestamp"]) >= threshold)
 
     def reserve(
         self,
@@ -310,9 +403,3 @@ class Ledger:
                     return
         raise LedgerError("unknown_attempt")
 
-
-def _entry_time(entry: dict) -> datetime:
-    try:
-        return _parse(entry.get("timestamp"))
-    except LedgerError:
-        return datetime.min.replace(tzinfo=timezone.utc)

@@ -339,10 +339,16 @@ def build(out_root: Path = DEFAULT_OUT) -> dict:
                      "sha256": _sha(ROOT / "notebooks" / "ThesisAgent_Analitica_CRISP_MLQ.ipynb")},
         "colab_bundle": bundle,
         "tests": {
-            "modular": "Ran 241 tests, OK",
-            "monolithic": "192 ran, 0 failures, 0 errors, 1 skipped",
+            "modular": "Ran 250 tests, OK",
+            "monolithic": "200 ran, 0 failures, 0 errors, 1 skipped",
             "python": "3.12.16",
         },
+        "modes": {
+            "offline_test": "transferencia y controles con transporte simulado",
+            "historical": "V03/DEV leídos; no repetidos",
+            "live_authorized": "no disponible: G2 pendiente de Alex",
+        },
+        "integration_evidence": "evidencias/integration_evidence.json",
         "criteria": {
             "R15": "PASS offline (EvidencePack a coordinador, analista y auditor)",
             "R16": "PASS offline (herramienta autorizada y rechazo de ajena)",
@@ -359,6 +365,9 @@ def build(out_root: Path = DEFAULT_OUT) -> dict:
         ],
     }
     (package / "evidencias").mkdir(parents=True, exist_ok=True)
+    for name in ("integration_evidence.json", "integration_manifest.json"):
+        shutil.copy2(ROOT / "results" / "integration" / name, package / "evidencias" / name)
+        shutil.copy2(ROOT / "results" / "integration" / name, academic / name)
     (package / "evidencias" / "integration_manifest.json").write_text(
         json.dumps(integration, indent=2, ensure_ascii=False), encoding="utf-8"
     )

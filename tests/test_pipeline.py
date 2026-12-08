@@ -758,6 +758,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual([i for i, r in enumerate(requests) if "response_format" in r], [0, 4, 8])
         spec_format = requests[0]["response_format"]
         self.assertEqual(spec_format["json_schema"]["name"], "task_spec")
+        self.assertNotIn("strict", spec_format["json_schema"])
         self.assertEqual(
             spec_format["json_schema"]["schema"]["required"],
             ["research_interest", "scope", "unknowns", "clarification_questions"],
@@ -765,7 +766,8 @@ class PipelineTests(unittest.TestCase):
         for i in (4, 8):
             response_format = requests[i]["response_format"]
             self.assertEqual(response_format["type"], "json_schema")
-            self.assertIs(response_format["json_schema"]["strict"], True)
+            self.assertNotIn("strict", response_format["json_schema"])
+            self.assertEqual(response_format["json_schema"]["name"], "semantic_audit")
             schema = response_format["json_schema"]["schema"]
             self.assertEqual(schema["required"], ["findings"])
             findings = schema["properties"]["findings"]

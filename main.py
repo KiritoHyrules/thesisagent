@@ -78,12 +78,12 @@ def _build_live_session(args):
     ]
     if missing:
         raise ValueError(f"faltan datos del preflight: {', '.join(missing)}")
-    return SessionConfig.create(
+    return SessionConfig.from_form(
         model=os.getenv("THESISAGENT_MODEL", "gemini-3.1-flash-lite"),
-        rpm=int(args.rpm),
-        tpm=int(args.tpm),
-        daily_margin=int(args.margin),
-        authorized_attempts=int(args.authorize),
+        rpm=args.rpm,
+        tpm=args.tpm,
+        daily_margin=args.margin,
+        authorized_attempts=args.authorize,
         free_tier_confirmed=args.free_tier_confirmed,
         consent_accepted=args.consent,
     )

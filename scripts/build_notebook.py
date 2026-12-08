@@ -510,7 +510,7 @@ axes[0].set_ylabel("Documentos")
 line_names = [line["name"] for line in research_lines][:9]
 line_values = [1] * len(line_names)
 axes[1].barh(line_names[::-1], line_values, color="#4c72b0")
-axes[1].set_title("VIS17 · Líneas preliminares (contexto, no citas)")
+axes[1].set_title("Líneas preliminares (contexto, no citas)")
 axes[1].set_xlabel("Registro")
 plt.tight_layout()
 plt.show()
@@ -567,6 +567,55 @@ from src.validation import load_grounding_rules, validate_proposal
 
 rules = load_grounding_rules(ROOT / "data" / "grounding_rules.json")
 reference = pack["documents"][0]["document_id"]
+
+# TaskSpec de inspección construido explícitamente (no generado por un LLM).
+inspection_task = {
+    "research_interest": "Evidencia documental para una propuesta acotada",
+    "scope": "Corpus autorizado de IA, analítica de datos e ingeniería de software",
+    "unknowns": [],
+    "clarification_questions": [],
+    "retrieval_query": QUERY,
+    "constraints": {"months": 4, "data_access": "Solo fuentes públicas"},
+}
+inspection_pack = build_evidence(engine, inspection_task, research_lines=research_lines)
+print("TaskSpec de inspección (explícito, sin LLM):", inspection_task)
+print("Documentos del paquete:", len(inspection_pack["documents"]))
+print("Mismo ranking que NB16:", [d["document_id"] for d in inspection_pack["documents"]] == [d["document_id"] for d in pack["documents"]])
+print("Hash del corpus:", inspection_pack["corpus_version"])
+display(pandas.DataFrame([{
+    "campo": key,
+    "presente": key in inspection_pack,
+    "resumen": str(inspection_pack.get(key))[:120],
+} for key in ("documents", "statistics", "research_lines", "grounding_hints", "corpus_version")]))
+
+evidence_path = ROOT / "results" / "integration" / "integration_evidence.json"
+manifest_path = ROOT / "results" / "integration" / "integration_manifest.json"
+if evidence_path.is_file():
+    integration = json.loads(evidence_path.read_text(encoding="utf-8"))
+    evidence_rows = pandas.DataFrame([{
+        "prueba": item["id"], "criterio": item["criterion"], "modo": item["mode"],
+        "resultado": item["result"], "campos": ", ".join(item["fields"]),
+        "límite": item["limitation"],
+    } for item in integration["tests"]])
+    display(evidence_rows)
+    display(pandas.DataFrame([{"rol": role, "campos": ", ".join(fields)}
+                              for role, fields in integration["payload_contract"].items()]))
+    checks = evidence_rows["resultado"].value_counts()
+    fig, ax = plt.subplots(figsize=(8, 3.4))
+    ax.bar(checks.index, checks.values, color=["#55a868" if key == "PASS" else "#c44e52" for key in checks.index])
+    ax.set_title("VIS17 · Pruebas de integración offline (transporte simulado)")
+    ax.set_ylabel("Pruebas")
+    plt.tight_layout()
+    plt.show()
+    display(Markdown(
+        f"**Interpretación.** {int(checks.get('PASS', 0))}/{len(evidence_rows)} pruebas de integración offline pasaron en el entorno ratificado. "
+        "La tabla documenta qué campos del EvidencePack recibieron coordinador, analista y auditor, y que el validador recibe draft/task/evidence. "
+        "El modo es `offline_test`: **no** es un diálogo multiagente vivo ni prueba que el modelo real haya usado causalmente cada dato. "
+        f"G2: {integration['g2']['status']}. La recuperación y la validación de fixtures no demuestran calidad de propuesta."
+    ))
+else:
+    print("NO CALCULABLE: falta results/integration/integration_evidence.json en el bundle.")
+
 
 
 def draft_with(refs):
@@ -786,7 +835,7 @@ vis_status = {
     "VIS09": "calculado (consulta editable)", "VIS10": "calculado", "VIS11": "calculado (DEV, no holdout)",
     "VIS12": "calculado (contraste)", "VIS13": "histórico" if v03_path.is_file() else "no calculable",
     "VIS14": "calculado (paridad)", "VIS15": "calculado (tablero)", "VIS16": "simulación aritmética",
-    "VIS17": "calculado (contexto preliminar)", "VIS18": "calculado (esta matriz)",
+    "VIS17": "calculado (integración offline)", "VIS18": "calculado (esta matriz)",
 }
 coverage = pandas.DataFrame([
     {"bloque": block, "contenido": "cubierto en secciones NB" if index <= 28 else "", "estado": "cubierto"}
@@ -818,12 +867,32 @@ display(Markdown(
 # NB26 · Reproducibilidad: hashes, versiones y comandos
 import hashlib
 
+if manifest_path.is_file():
+    integration_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    display(pandas.DataFrame([{
+        "elemento": "modo", "valor": integration_manifest.get("mode")},
+        {"elemento": "snapshot", "valor": integration_manifest.get("snapshot_commit")},
+        {"elemento": "release", "valor": integration_manifest.get("release_commit")},
+        {"elemento": "corpus", "valor": integration_manifest.get("corpus_sha256")},
+        {"elemento": "notebook", "valor": integration_manifest.get("notebook_sha256")},
+        {"elemento": "criterios", "valor": str(integration_manifest.get("criteria"))},
+    ]))
+    display(Markdown(
+        "**Modos separados.** `offline_test` cubre la transferencia y los controles con transporte simulado; "
+        "`historical` cubre V03 y DEV; `live_authorized` no existe todavía porque G2 está pendiente. "
+        "No se presenta un resultado offline como producción ni se inventa una traza viva."
+    ))
+else:
+    print("NO CALCULABLE: falta el manifiesto de integración en el bundle.")
+
 files = {
     "data/documents.csv": "corpus",
     "data/research_lines.csv": "líneas preliminares",
     "data/source_manifest.json": "manifiesto",
     "results/i2/relevance_development/judgments_farid.json": "juicios DEV",
     "results/v03/automatic_aggregate.json": "agregado V03",
+    "results/integration/integration_evidence.json": "pruebas de integración offline",
+    "results/integration/integration_manifest.json": "manifiesto de integración",
 }
 hashes = []
 for relative, label in files.items():

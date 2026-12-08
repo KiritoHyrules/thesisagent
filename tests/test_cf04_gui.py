@@ -89,6 +89,70 @@ class LauncherTests(unittest.TestCase):
         launch.assert_called_once_with()
 
 
+class SessionFlowTests(unittest.TestCase):
+    def values(self, **overrides):
+        base = {
+            "rpm": "15",
+            "tpm": "250000",
+            "daily_margin": "23",
+            "authorized_attempts": "18",
+            "free_tier_confirmed": True,
+            "consent_accepted": True,
+        }
+        base.update(overrides)
+        return base
+
+    def test_gui_text_values_become_a_typed_session(self):
+        session = gui.build_session(self.values())
+        self.assertEqual((session.rpm, session.tpm), (15, 250000))
+        self.assertEqual((session.daily_margin, session.authorized_attempts), (23, 18))
+        self.assertIsInstance(session.rpm, int)
+
+    def test_invalid_gui_values_are_rejected(self):
+        from src.operation import OperationError
+
+        cases = {
+            "empty rpm": {"rpm": ""},
+            "zero rpm": {"rpm": "0"},
+            "text rpm": {"rpm": "mucho"},
+            "bool tpm": {"tpm": True},
+            "bad margin": {"daily_margin": "x"},
+            "negative margin": {"daily_margin": "-1"},
+            "authorization high": {"authorized_attempts": "19"},
+            "authorization zero": {"authorized_attempts": "0"},
+            "no free tier": {"free_tier_confirmed": False},
+            "no consent": {"consent_accepted": False},
+        }
+        for name, override in cases.items():
+            with self.subTest(name=name), self.assertRaises(OperationError):
+                gui.build_session(self.values(**override))
+
+    def test_unknown_margin_and_admission_thresholds(self):
+        from datetime import datetime, timezone
+        from src.operation import Ledger, evaluate_admission
+
+        now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as td:
+            ledger = Ledger(Path(td) / "ledger.json")
+            unknown = gui.build_session(self.values(daily_margin=""), now=now)
+            self.assertIsNone(unknown.daily_margin)
+            self.assertEqual(evaluate_admission(unknown, ledger, now).reason, "margin_unknown")
+            twenty = gui.build_session(self.values(daily_margin="20"), now=now)
+            decision = evaluate_admission(twenty, ledger, now)
+            self.assertFalse(decision.allowed)
+            self.assertEqual((decision.margin_cap, decision.reason), (16, "insufficient_margin"))
+            twenty_three = gui.build_session(self.values(daily_margin="23"), now=now)
+            self.assertTrue(evaluate_admission(twenty_three, ledger, now).allowed)
+
+    def test_session_never_contains_the_synthetic_key(self):
+        from dataclasses import asdict
+
+        canary = "CANARY_SYNTHETIC_GUI_123456"
+        session = gui.build_session(self.values())
+        self.assertNotIn(canary, json.dumps(asdict(session), default=str))
+        self.assertNotIn("key", asdict(session))
+
+
 class ExportTests(unittest.TestCase):
     def test_markdown_export_is_utf8_and_atomic(self):
         with tempfile.TemporaryDirectory() as td:
@@ -209,6 +273,27 @@ class WidgetTests(unittest.TestCase):
         self.assertIn("No se produjo TaskSpec", app.task_text.get("1.0", "end"))
         self.assertIn("Validación no ejecutada", app.validation_text.get("1.0", "end"))
         self.assertIn("selected=null", app.proposal_text.get("1.0", "end"))
+
+    def test_apply_session_accepts_strings_and_keeps_key_in_memory_only(self):
+        from dataclasses import asdict
+
+        app = self.make_app()
+        canary = "CANARY_SYNTHETIC_GUI_ABC"
+        app._apply_session(
+            {
+                "rpm": "15", "tpm": "250000", "daily_margin": "23",
+                "authorized_attempts": "18", "free_tier_confirmed": True, "consent_accepted": True,
+            },
+            canary,
+        )
+        self.assertEqual((app.session.rpm, app.session.tpm), (15, 250000))
+        self.assertEqual(app._api_key, canary)
+        self.assertNotIn(canary, json.dumps(asdict(app.session), default=str))
+        from src.operation import OperationError
+
+        with self.assertRaises(OperationError):
+            app._apply_session({"rpm": "x"}, canary)
+        self.assertEqual(app.session.rpm, 15)
 
     def test_running_state_blocks_a_second_execution(self):
         app = self.make_app()

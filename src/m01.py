@@ -216,6 +216,7 @@ class _Budget:
         self.next_start = start
         self.calls = 0
         self.logical_requests = 0
+        self.run_transport_retries = 0
         self.api_errors = 0
         self.output_errors = 0
         self.attempts = []
@@ -408,9 +409,8 @@ class _Budget:
                     pass
 
     def _request_with_backoff(self, kwargs):
-        """One retry per logical request for permitted cases; at most two per run."""
-        transport_retries = 0
-        rate_retries = 0
+        """Max one transport retry per logical request and two per run, shared by every stage."""
+        logical_retries = 0
         while True:
             try:
                 return self._attempt(kwargs)
@@ -418,20 +418,19 @@ class _Budget:
                 kind = _retry_kind(error)
                 if kind is None:
                     raise
-                if kind == "rate":
-                    rate_retries += 1
-                    if rate_retries > 1:
-                        raise
-                    delay = _retry_after_seconds(error) or 5.0
-                else:
-                    delay = _BACKOFF_SECONDS[min(transport_retries, len(_BACKOFF_SECONDS) - 1)]
-                transport_retries += 1
-                if transport_retries > 2:
+                if logical_retries >= 1 or self.run_transport_retries >= 2:
                     raise
+                delay = (
+                    _retry_after_seconds(error) or 5.0
+                    if kind == "rate"
+                    else _BACKOFF_SECONDS[min(self.run_transport_retries, len(_BACKOFF_SECONDS) - 1)]
+                )
                 now = self._now()
                 if now + delay >= self.deadline:
                     self.reason = CloseReason.TIME_LIMIT
                     raise
+                logical_retries += 1
+                self.run_transport_retries += 1
                 if self.rate_limiter is not None:
                     self.rate_limiter.schedule_backoff(delay)
                 else:
@@ -550,7 +549,6 @@ def audit_proposal(draft, task, evidence, *, config, budget):
             "type": "json_schema",
             "json_schema": {
                 "name": "semantic_audit",
-                "strict": True,
                 "schema": {
                     "type": "object",
                     "properties": {"findings": {"type": "array", "items": finding}},

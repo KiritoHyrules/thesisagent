@@ -88,6 +88,18 @@ class NotebookStructureTests(unittest.TestCase):
         self.assertIn(EXPECTED_HASH, self.source)
         self.assertNotIn("run_pipeline(request, config={\"client\": client})", self.source)
 
+    def test_integration_evidence_is_reproduced_and_not_presented_as_live(self):
+        evidence = json.loads(
+            (ROOT / "results" / "integration" / "integration_evidence.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(evidence["mode"], "offline_test")
+        self.assertEqual(evidence["g2"]["status"], "pending")
+        self.assertTrue(all(item["result"] == "PASS" for item in evidence["tests"]))
+        self.assertIn("offline_test", self.source)
+        self.assertIn("integration_evidence.json", self.source)
+        self.assertIn("live_authorized", self.source)
+        self.assertNotIn("diálogo real verificado", self.source.lower())
+
     def test_notebook_does_not_import_gui_or_call_gemini(self):
         self.assertNotIn("import src.gui", self.source)
         self.assertNotIn("from src.gui", self.source)

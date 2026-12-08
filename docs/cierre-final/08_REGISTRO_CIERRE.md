@@ -6,14 +6,14 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: cierre ejecutado; CF-07 bloqueado por Alex; CF-08.1 candidato
-- Última microtarea verificada: CF-06.1–.2 (D01–D05, O14); CF-08.1 G4 candidato
+- Tarjeta activa / microtarea: remediación senior PR #32 completada; G2/G3 siguen bloqueados por Alex
+- Última microtarea verificada: GUI, reintentos, ledger, response_format, N17/N18
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: G2/G3 requieren Alex; G4 candidato
-- Último comando y resultado real: modular `Ran 241 tests` OK; monolito 192 OK; paquete 108 OK
-- Evidencia sanitizada (ruta y versión): `PC4/delivery/v16/`, `docs/cierre-final/08_REGISTRO_CIERRE.md`
-- Siguiente acción exacta: push de la rama y PR de revisión; no fusionar
-- Bloqueo / acción humana / trabajo independiente habilitado: G2 (autorización/clave), G3 Colab y revisión visual
+- Contrato / IDs aplicables: U02/U05/O10, R12/O04–O06, O03, R15–R18/N17–N18
+- Último comando y resultado real: modular 250 OK; monolito 200 OK; paquete 109 OK; notebook 0 errores/16 figuras
+- Evidencia sanitizada (ruta y versión): `docs/cierre-final/08_REGISTRO_CIERRE.md`; `results/integration/`
+- Siguiente acción exacta: commit, regenerar distribución y actualizar PR #32 sin fusionar
+- Bloqueo / acción humana / trabajo independiente habilitado: G2 (autorización/clave), G3 Colab, revisión visual
 - G0/G1/G2/G3/G4: G0 PASS; G1 offline PASS; G2 BLOCKED; G3 local PASS / Colab PENDING; G4 candidato
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
@@ -216,6 +216,14 @@ Siguiente acción / responsable:
 - **Declaración:** el producto local, la distribución monolítica y el notebook analítico están implementados y verificados offline. La conversación viva y Colab remoto no se ejecutaron; la revisión visual manual está pendiente. No se afirma aprobación de tesis, superioridad multiagente ni disponibilidad de cuota.
 - **PR:** #32 `https://github.com/KiritoHyrules/thesisagent/pull/32` (abierto, no fusionado, 69 archivos).
 - **Siguiente acción:** revisión de Alex, G2/G3 y decisión de release.
+
+### Revisión senior PR #32 — remediación focalizada (8-dic-2026)
+- **GUI:** `SessionConfig.from_form`/`gui.build_session` adaptan los `Entry` de texto y el CLI al contrato entero estricto; `_apply_session` guarda la clave solo en memoria. Se eliminaron los valores históricos precargados (RPM/TPM/margen/autorización) y se exige declararlos. Pruebas: valores válidos, inválidos, margen desconocido, R=20 (16, rechaza), R=23 (admite), canario ausente del objeto de sesión.
+- **Reintentos:** `_Budget` comparte `run_transport_retries`; máximo **1** reintento por petición lógica y **2** por ejecución entre TaskSpecifier/S1/S2/auditorías. Se conservan deadline, contabilización previa al transporte y ledger. Pruebas actualizadas y nueva prueba de tope compartido.
+- **Ledger:** `load` valida esquema, tipos, IDs únicos, egress/status/usage, timestamp ISO, año, futuro y coherencia con `last_timestamp`; `count_since` ya no ignora entradas. Corrupción → `LedgerError` sin borrar ni reiniciar. Pruebas negativas en temporales.
+- **Gemini:** se unificó `response_format` sin `strict` en TaskSpec y auditoría (la documentación primaria consultada no confirma `strict` en el endpoint compatible); la validación local estricta sigue siendo la autoridad. Pruebas ajustadas.
+- **Integración analítica:** NB18/VIS17 ahora construye un TaskSpec de inspección explícito, el EvidencePack real y una tabla de 4 pruebas `offline_test` (R15 transporte/grounding, R16 herramientas, R18 control) con contrato de campos; NB26 muestra el manifiesto de integración y separa `offline_test`/`historical`/`live_authorized`. Se declara que no es diálogo vivo ni prueba causal de calidad. `scripts/build_integration_evidence.py` genera la evidencia ejecutando los tests; el bundle la incluye.
+- **Regresión:** modular `Ran 250 tests` OK; monolito `200 ran, 0 failures, 0 errors, 1 skipped`; paquete limpio `Ran 109 tests` OK, `uv pip check` compatible; notebook local 0 errores y 16 figuras.
 
 ## Decisiones y desviaciones
 

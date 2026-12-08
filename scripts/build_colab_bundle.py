@@ -30,6 +30,8 @@ ALLOWLIST = (
     "results/i2/scope_exclusions.json",
     "results/i2/deduplication.json",
     "results/i2/relevance_development/judgments_farid.json",
+    "results/integration/integration_evidence.json",
+    "results/integration/integration_manifest.json",
     "results/qa/risks.csv",
     "results/v03/automatic_aggregate.json",
     "results/v03/freeze_public_metadata.json",
