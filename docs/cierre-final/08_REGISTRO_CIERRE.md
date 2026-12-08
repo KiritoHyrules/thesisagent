@@ -6,14 +6,14 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-03 en curso; CF-03.3 done → CF-03.4 (preflight, consentimiento y ledger)
-- Última microtarea verificada: CF-03.3 (R16, R17, R18)
+- Tarjeta activa / microtarea: CF-03 en curso; CF-03.4 done → CF-03.5 (transporte y telemetría bounded)
+- Última microtarea verificada: CF-03.4 (O01, O02, O03)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-03.4 → O01, O02, O03
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 171 tests`, OK
-- Evidencia sanitizada (ruta y versión): `src/m01.py`, `src/research_lines.py`, `src/pipeline.py`, `tests/test_cf03_integration.py`
-- Siguiente acción exacta: `foco.py show CF-03.4` y leer sus 2 partes
-- Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
+- Contrato / IDs aplicables: CF-03.5 → R12, R13, O04, O05, O06, O07, O09
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 186 tests`, OK
+- Evidencia sanitizada (ruta y versión): `src/operation.py`, `src/run_service.py`, `src/m01.py`, `tests/test_cf03_operation.py`
+- Siguiente acción exacta: `foco.py show CF-03.5` y leer sus 3 partes
+- Bloqueo / acción humana / trabajo independiente habilitado: preflight vivo real requiere a Alex; resto offline
 - G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
@@ -124,6 +124,16 @@ Siguiente acción / responsable:
 - **Comando de prueba:** `tests.test_cf03_integration` → 11 OK; suite completa `Ran 171 tests`, OK.
 - **Limitación:** la invocación de herramienta es opcional; en vivo puede no pedirse y no se fuerza (se reportará «no invocada»).
 - **Siguiente acción:** CF-03.4.
+
+### CF-03.4 — Preflight, consentimiento y ledger único (Done)
+- **Estado:** Done (O01, O02, O03). 2026-12-08.
+- **Preflight:** `src/operation.SessionConfig` exige modelo ratificado, confirmación Free Tier, consentimiento, RPM/TPM válidos, margen `R` verificado y autorización ≤ 18; vence a las 24 h. `evaluate_admission` aplica `L = 36 − usados 24 h`, `A = min(L, floor(0.8·R), autorización restante)` y exige 18: `R=20 → 16` (rechaza), `R=23 → 18` (admite), `R` desconocido o vencido → bloqueo.
+- **Ledger:** `src/operation.Ledger` JSON versionado con escritura atómica + fsync, lock de escritura y lock de ejecución viva del SO (GUI/CLI comparten `%LOCALAPPDATA%\\ThesisAgentAI`), tope 18/run y 36/24 h, reserva **antes** del transporte y finalización después. Un intento pendiente cuenta como consumo incierto; ledger corrupto, reloj retrocedido o lock ocupado fallan cerrado sin reset. No guarda clave, consulta ni payload (solo tamaño).
+- **Integración:** `_Budget` registra cada intento cuando recibe el ledger; `run_service.execute_request` exige `SessionConfig` para cliente vivo, reevalúa dentro del lock y no crea directorio ni hace HTTP si se bloquea. La CLI es local por defecto y solo habilita vivo con `--live` + preflight explícito; una clave en el entorno sin `--live` produce aviso y modo local.
+- **Comando de prueba:** `tests.test_cf03_operation` → 15 OK; suite completa `Ran 186 tests`, OK. Canario sintético: ausente de `run.json`, `report.md`, traza, resultado y ledger; diagnóstico solo con tipo/estado HTTP.
+- **Criterios cubiertos:** O01, O02, O03.
+- **Limitación:** el preflight real contra AI Studio y la cuota efectiva requieren a Alex; aquí se verifican con reloj/transporte simulados. La ruta del ledger no se versiona.
+- **Siguiente acción:** CF-03.5.
 
 ## Decisiones y desviaciones
 

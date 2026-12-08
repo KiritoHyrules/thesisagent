@@ -96,26 +96,22 @@ def _persist_artifacts(run_dir: Path, result: dict) -> dict:
     return {"ok": not errors, "run_dir": str(run_dir), "artifacts": artifacts, "errors": errors}
 
 
-def execute_request(
-    request: dict,
+def _run_and_persist(
+    payload: dict,
     *,
+    run_id: str,
+    base: Path,
+    config: dict | None,
     client: Any,
-    config: dict | None = None,
-    results_root: str | Path | None = None,
+    ledger: Any = None,
+    admission: Any = None,
 ) -> dict:
-    """Run the pipeline once and persist JSON, Markdown and trace under a unique directory."""
-    if not isinstance(request, dict):
-        raise RequestValidationError("request", "debe ser un objeto construido por el adaptador")
-    payload = dict(request)
-    run_id = _safe_run_id(payload.get("request_id"))
-    payload["request_id"] = run_id
-
-    base = _resolved_results_root(results_root)
     run_dir = base / run_id
     if run_dir.resolve().parent != base:
         raise PersistenceError("run directory escapes the results root")
-
     run_config = {**(config or {}), "client": client, "run_id": run_id, "results_dir": str(run_dir)}
+    if ledger is not None:
+        run_config["ledger"] = ledger
     directory_error = None
     if base.exists() and not base.is_dir():
         directory_error = "directory_unavailable:NotADirectory"
@@ -131,8 +127,55 @@ def execute_request(
     if directory_error is not None:
         result = run_pipeline(payload, config={**run_config, "results_dir": None})
         result["storage"] = {"ok": False, "run_dir": None, "artifacts": {}, "errors": [directory_error]}
-        return result
-
-    result = run_pipeline(payload, config=run_config)
-    result["storage"] = _persist_artifacts(run_dir, dict(result))
+    else:
+        result = run_pipeline(payload, config=run_config)
+        result["storage"] = _persist_artifacts(run_dir, dict(result))
+    if admission is not None:
+        result["admission"] = admission.as_dict()
     return result
+
+
+def execute_request(
+    request: dict,
+    *,
+    client: Any,
+    config: dict | None = None,
+    results_root: str | Path | None = None,
+    live_session: Any = None,
+    ledger: Any = None,
+) -> dict:
+    """Run the pipeline once and persist JSON, Markdown and trace under a unique directory.
+
+    ``client is None`` is local mode: no network, no consent, no ledger. A live client
+    requires an explicit ``SessionConfig`` and a ledger; admission is evaluated again
+    inside the single-live-run OS lock so two processes cannot both start.
+    """
+    if not isinstance(request, dict):
+        raise RequestValidationError("request", "debe ser un objeto construido por el adaptador")
+    payload = dict(request)
+    run_id = _safe_run_id(payload.get("request_id"))
+    payload["request_id"] = run_id
+    base = _resolved_results_root(results_root)
+
+    if client is None:
+        return _run_and_persist(payload, run_id=run_id, base=base, config=config, client=None)
+
+    from src.operation import AdmissionError, Ledger, evaluate_admission
+
+    if live_session is None:
+        raise AdmissionError("live_session_required")
+    active_ledger = ledger if ledger is not None else Ledger()
+    with active_ledger.run_lock():
+        decision = evaluate_admission(live_session, active_ledger)
+        if not decision.allowed:
+            raise AdmissionError(decision.reason)
+        return _run_and_persist(
+            payload,
+            run_id=run_id,
+            base=base,
+            config=config,
+            client=client,
+            ledger=active_ledger,
+            admission=decision,
+        )
+

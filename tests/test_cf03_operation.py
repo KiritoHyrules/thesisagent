@@ -1,0 +1,316 @@
+"""CF-03.4: live preflight, 18/36 admission and the shared attempt ledger."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from src.operation import (
+    Ledger,
+    LedgerError,
+    OperationError,
+    SessionConfig,
+    evaluate_admission,
+    utcnow,
+)
+from src.request_adapter import build_request
+from src.run_service import execute_request
+
+ROOT = Path(__file__).resolve().parents[1]
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+
+
+def make_session(**overrides):
+    values = {
+        "model": "gemini-3.1-flash-lite",
+        "rpm": 15,
+        "tpm": 250000,
+        "daily_margin": 23,
+        "authorized_attempts": 18,
+        "free_tier_confirmed": True,
+        "consent_accepted": True,
+        "now": NOW,
+    }
+    values.update(overrides)
+    return SessionConfig.create(**values)
+
+
+class SessionConfigTests(unittest.TestCase):
+    def test_invalid_configurations_are_rejected(self):
+        cases = {
+            "model": {"model": "gpt-4o"},
+            "free tier": {"free_tier_confirmed": False},
+            "consent": {"consent_accepted": False},
+            "rpm": {"rpm": 0},
+            "tpm": {"tpm": True},
+            "margin": {"daily_margin": -1},
+            "authorization low": {"authorized_attempts": 0},
+            "authorization high": {"authorized_attempts": 19},
+        }
+        for name, override in cases.items():
+            with self.subTest(name=name), self.assertRaises(OperationError):
+                make_session(**override)
+
+
+class AdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.ledger = Ledger(Path(self.temp.name) / "ledger.json")
+
+    def test_margin_thresholds(self):
+        self.assertFalse(evaluate_admission(make_session(daily_margin=20), self.ledger, NOW).allowed)
+        twenty = evaluate_admission(make_session(daily_margin=20), self.ledger, NOW)
+        self.assertEqual((twenty.margin_cap, twenty.reason), (16, "insufficient_margin"))
+        twenty_three = evaluate_admission(make_session(daily_margin=23), self.ledger, NOW)
+        self.assertTrue(twenty_three.allowed)
+        self.assertGreaterEqual(twenty_three.margin_cap, 18)
+
+    def test_unknown_margin_and_expired_confirmation_block(self):
+        self.assertEqual(evaluate_admission(make_session(daily_margin=None), self.ledger, NOW).reason, "margin_unknown")
+        expired = NOW + timedelta(hours=25)
+        self.assertEqual(evaluate_admission(make_session(), self.ledger, expired).reason, "confirmation_expired")
+
+    def test_local_window_and_authorization_are_both_required(self):
+        for index in range(19):
+            self.ledger.reserve(
+                run_id=f"PREV{index}", attempt_index=1, phase="provider_request",
+                model="gemini-3.1-flash-lite", payload_bytes=10, now=NOW - timedelta(hours=1),
+            )
+        decision = evaluate_admission(make_session(), self.ledger, NOW)
+        self.assertEqual((decision.local_window_remaining, decision.reason), (17, "insufficient_margin"))
+
+        other = Ledger(Path(self.temp.name) / "ledger2.json")
+        other.reserve(
+            run_id="CONSUMED", attempt_index=1, phase="provider_request",
+            model="gemini-3.1-flash-lite", payload_bytes=10, now=NOW - timedelta(minutes=5),
+        )
+        consumed = make_session(now=NOW - timedelta(hours=1))
+        self.assertEqual(evaluate_admission(consumed, other, NOW).reason, "insufficient_authorization")
+
+
+class LedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "ledger.json"
+        self.ledger = Ledger(self.path)
+
+    def reserve(self, ledger=None, run_id="RUN1", index=1, now=NOW):
+        return (ledger or self.ledger).reserve(
+            run_id=run_id, attempt_index=index, phase="provider_request",
+            model="gemini-3.1-flash-lite", payload_bytes=42, now=now,
+        )
+
+    def test_attempt_is_durable_before_send_and_survives_restart(self):
+        attempt_id = self.reserve()
+        reloaded = Ledger(self.path)
+        data = reloaded.load(now=NOW)
+        self.assertEqual(len(data["entries"]), 1)
+        self.assertEqual(data["entries"][0]["egress"], "pending")
+        reloaded.finalize(attempt_id, egress="ok", http_status=200, usage={"total_tokens": 10}, now=NOW)
+        entry = Ledger(self.path).load(now=NOW)["entries"][0]
+        self.assertEqual((entry["egress"], entry["http_status"]), ("ok", 200))
+
+    def test_crash_before_http_still_counts_as_consumed(self):
+        self.reserve()
+        self.assertEqual(self.ledger.count_since(NOW - timedelta(hours=1), now=NOW), 1)
+
+    def test_corrupt_ledger_fails_closed_without_reset(self):
+        self.path.write_text("{not json", encoding="utf-8")
+        before = self.path.read_bytes()
+        for action in (lambda: self.ledger.load(now=NOW), lambda: self.reserve()):
+            with self.assertRaises(LedgerError):
+                action()
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_clock_rollback_is_rejected(self):
+        self.reserve(now=NOW)
+        with self.assertRaises(LedgerError):
+            self.ledger.load(now=NOW - timedelta(minutes=10))
+
+    def test_window_and_run_caps(self):
+        for index in range(36):
+            self.reserve(run_id=f"R{index}", now=NOW - timedelta(minutes=1))
+        with self.assertRaises(LedgerError) as raised:
+            self.reserve(run_id="EXTRA")
+        self.assertEqual(raised.exception.reason if hasattr(raised.exception, "reason") else str(raised.exception), "window_exhausted")
+
+        fresh = Ledger(Path(self.temp.name) / "caps.json")
+        for index in range(18):
+            self.reserve(ledger=fresh, run_id="SAME", index=index + 1, now=NOW)
+        with self.assertRaises(LedgerError) as raised:
+            self.reserve(ledger=fresh, run_id="SAME")
+        self.assertIn("run_cap_exhausted", str(raised.exception))
+
+    def test_two_processes_cannot_hold_the_live_run_lock(self):
+        script = (
+            "import sys; from src.operation import Ledger, OperationError;"
+            "ledger=Ledger(sys.argv[1]);"
+            "\ntry:\n    lock=ledger.run_lock(); lock.__enter__(); print('ACQUIRED')\nexcept OperationError:\n    print('BLOCKED')\n"
+        )
+        with self.ledger.run_lock():
+            result = subprocess.run(
+                [sys.executable, "-B", "-c", script, str(self.path)],
+                cwd=str(ROOT), capture_output=True, text=True, timeout=60,
+            )
+        self.assertIn("BLOCKED", result.stdout)
+
+
+class ServiceAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.ledger = Ledger(self.root / "ledger.json")
+        self.results = self.root / "runs"
+
+    def fake_client(self):
+        calls = []
+        return calls
+
+    def test_live_without_session_or_with_small_margin_never_calls_http(self):
+        request = build_request("analítica", request_id="LIVE_BLOCK")
+        from src.operation import AdmissionError
+
+        with self.assertRaises(AdmissionError):
+            execute_request(request, client=object(), results_root=self.results, ledger=self.ledger)
+
+        class Exploding:
+            def __getattr__(self, name):
+                raise AssertionError("no HTTP allowed")
+
+        with self.assertRaises(AdmissionError):
+            execute_request(
+                request, client=Exploding(), results_root=self.results,
+                ledger=self.ledger, live_session=make_session(daily_margin=20),
+            )
+        self.assertFalse((self.results).exists())
+
+    def test_admitted_live_run_records_attempts_in_the_shared_ledger(self):
+        import httpx
+        from openai import OpenAI
+        from src.m01 import BASE_URL
+
+        replies = iter(
+            (
+                '{"research_interest":"traffic","scope":"public",'
+                '"unknowns":[],"clarification_questions":["¿Qué corredor?"]}',
+            )
+        )
+        calls = []
+
+        def respond(request):
+            calls.append(1)
+            return httpx.Response(
+                200,
+                json={
+                    "id": "offline", "object": "chat.completion", "created": 0,
+                    "model": "gemini-3.1-flash-lite",
+                    "choices": [{"index": 0, "finish_reason": "stop",
+                                 "message": {"role": "assistant", "content": next(replies)}}],
+                },
+            )
+
+        with OpenAI(api_key="synthetic", base_url=BASE_URL, max_retries=0,
+                    http_client=httpx.Client(transport=httpx.MockTransport(respond))) as client:
+            result = execute_request(
+                build_request("analítica", request_id="LIVE_OK"),
+                client=client,
+                results_root=self.results,
+                ledger=self.ledger,
+                live_session=make_session(daily_margin=23),
+                config={"data_engine": _StubEngine()},
+            )
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(result["admission"]["allowed"])
+        entries = self.ledger.load()["entries"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["run_id"], "LIVE_OK")
+        self.assertEqual(entries[0]["egress"], "ok")
+        self.assertNotIn("query", {k for entry in entries for k in entry})
+
+    def test_canary_key_never_reaches_artifacts_or_the_ledger(self):
+        import httpx
+        from openai import OpenAI
+        from src.m01 import BASE_URL
+
+        canary = "CANARY_SYNTHETIC_1234567890"
+        requests_seen = []
+
+        def respond(request):
+            requests_seen.append(request)
+            return httpx.Response(401, json={"error": {"message": canary}})
+
+        with OpenAI(api_key=canary, base_url=BASE_URL, max_retries=0,
+                    http_client=httpx.Client(transport=httpx.MockTransport(respond))) as client:
+            result = execute_request(
+                build_request("analítica", request_id="LIVE_CANARY"),
+                client=client,
+                results_root=self.results,
+                ledger=self.ledger,
+                live_session=make_session(daily_margin=23),
+                config={"data_engine": _StubEngine()},
+            )
+        run_dir = Path(result["storage"]["run_dir"])
+        blobs = [
+            json.dumps(result, ensure_ascii=False, default=str),
+            (run_dir / "run.json").read_text(encoding="utf-8"),
+            (run_dir / "report.md").read_text(encoding="utf-8"),
+            Path(result["storage"]["artifacts"]["trace"]).read_text(encoding="utf-8"),
+            (self.root / "ledger.json").read_text(encoding="utf-8"),
+        ]
+        for blob in blobs:
+            self.assertNotIn(canary, blob)
+        self.assertEqual(result["diagnostic"]["http_status"], 401)
+
+    def test_cli_requires_explicit_live_configuration(self):
+        import main as cli
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+            cli, "execute_request", side_effect=AssertionError("no execution")
+        ):
+            self.assertEqual(cli.run(["--query", "Idea", "--live"]), 4)
+
+    def test_cli_local_mode_ignores_a_configured_key(self):
+        import main as cli
+        from unittest.mock import patch
+
+        captured = {}
+
+        def fake_execute(request, *, client, live_session, ledger):
+            captured["client"] = client
+            captured["live_session"] = live_session
+            return {"status": "PARTIAL"}
+
+        with patch.dict(os.environ, {"LLM_API_KEY": "synthetic"}, clear=True), patch.object(
+            cli, "execute_request", side_effect=fake_execute
+        ):
+            self.assertEqual(cli.run(["--query", "Idea"]), 0)
+        self.assertIsNone(captured["client"])
+        self.assertIsNone(captured["live_session"])
+
+
+class _StubEngine:
+    corpus_version = "stub"
+
+    def retrieve(self, query, k=5):
+        return []
+
+    def get_document(self, document_id):
+        return None
+
+    def topic_stats(self, query):
+        return {"matched_count": 0, "denominator": 0}
+
+    def corpus_stats(self):
+        return {"document_count": 0, "corpus_version": self.corpus_version}
+
+
+if __name__ == "__main__":
+    unittest.main()

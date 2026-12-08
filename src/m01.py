@@ -148,10 +148,12 @@ def _is_retryable_provider_error(error: Exception) -> bool:
 
 
 class _Budget:
-    def __init__(self, client, *, calls, seconds, spacing, rate_limiter=None):
+    def __init__(self, client, *, calls, seconds, spacing, rate_limiter=None, ledger=None, run_id=None):
         self.client = client
         self.max_calls = calls
         self.rate_limiter = rate_limiter
+        self.ledger = ledger
+        self.run_id = run_id
         start = self._now()
         self.deadline = start + seconds
         self.spacing = spacing
@@ -234,6 +236,15 @@ class _Budget:
         self.calls += 1
         status = None
         error_type = None
+        attempt_id = None
+        if self.ledger is not None:
+            attempt_id = self.ledger.reserve(
+                run_id=str(self.run_id),
+                attempt_index=self.calls,
+                phase=self.stage,
+                model=str(kwargs.get("model")),
+                payload_bytes=len(json.dumps(kwargs, ensure_ascii=False, default=str).encode("utf-8")),
+            )
         try:
             timeout = min(_ATTEMPT_TIMEOUT_SECONDS, self.deadline - now)
             client = self.client.with_options(timeout=timeout, max_retries=0)
@@ -250,6 +261,16 @@ class _Budget:
                 "error_type": error_type,
                 "http_status": status if type(status) is int else None,
             })
+            if attempt_id is not None:
+                try:
+                    self.ledger.finalize(
+                        attempt_id,
+                        egress="error" if error_type else "ok",
+                        http_status=status if type(status) is int else None,
+                    )
+                except Exception:  # noqa: BLE001
+                    # A pending entry already counts as consumed and uncertain.
+                    pass
 
     def _request_with_backoff(self, kwargs):
         for retry_index in range(len(_BACKOFF_SECONDS) + 1):
@@ -319,6 +340,8 @@ def _make_budget(client, config: dict) -> _Budget:
         seconds=min(180, config["max_seconds"]),
         spacing=max(5, min_spacing),
         rate_limiter=config.get("rate_limiter"),
+        ledger=config.get("ledger"),
+        run_id=config.get("run_id"),
     )
 
 

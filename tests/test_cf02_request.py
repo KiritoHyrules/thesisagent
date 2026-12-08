@@ -120,7 +120,7 @@ class RequestAdapterTests(unittest.TestCase):
 
         captured = {}
 
-        def fake_execute(request, *, client):
+        def fake_execute(request, *, client, live_session, ledger):
             captured["request"] = request
             captured["client"] = client
             return {"status": "PARTIAL"}
