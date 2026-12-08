@@ -70,6 +70,7 @@ _DEFAULT_CONFIG = {
     ),
     "corpus_path": _PROJECT.get("corpus_path", "data/documents.csv"),
     "rules_path": _PROJECT.get("rules_path", "data/grounding_rules.json"),
+    "lines_path": _PROJECT.get("lines_path", "data/research_lines.csv"),
     "results_dir": _PROJECT.get("results_dir", "results/runs"),
 }
 
@@ -130,9 +131,15 @@ class _M02Roles:
     def __init__(self) -> None:
         self.exchanges: list[dict[str, Any]] = []
         self._active: set[str] = set()
+        self._backends: dict[str, str] = {}
         self._counts: dict[str, dict[str, int]] = {
             role: {"sent": 0, "received": 0} for role in M02_ALL_ROLES
         }
+
+    def set_backend(self, role: str, backend: str) -> None:
+        """Record the backend actually exercised for a role in this run."""
+        if role in M02_ALL_ROLES:
+            self._backends[role] = backend
 
     def execute(self, role, handler, *args, **kwargs):
         output = handler(*args, **kwargs)
@@ -171,10 +178,23 @@ class _M02Roles:
             }
         )
 
-    def dispatch_evidence(self, engine: Any, task: dict, *, grounding_hints_list: list[dict] | None = None) -> dict:
+    def dispatch_evidence(
+        self,
+        engine: Any,
+        task: dict,
+        *,
+        research_lines: list[dict] | None = None,
+        grounding_hints_list: list[dict] | None = None,
+    ) -> dict:
         """Execute authorized DataEngine retrieval via user_proxy (code_execution_config=False)."""
-        return self.execute("user_proxy", build_evidence, engine, task,
-                            grounding_hints=grounding_hints_list or ())
+        return self.execute(
+            "user_proxy",
+            build_evidence,
+            engine,
+            task,
+            research_lines=research_lines or (),
+            grounding_hints=grounding_hints_list or (),
+        )
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}
@@ -183,7 +203,7 @@ class _M02Roles:
             out[role] = {
                 "role": role,
                 "kind": "proxy" if role == "user_proxy" else "functional",
-                "backend": (
+                "backend": self._backends.get(role) or (
                     "autogen" if role in {"coordinator", "data_analyst"}
                     else "camel" if role in {"task_specifier", "validation"}
                     else "local_protocol"
@@ -212,6 +232,18 @@ def _load_rules(path):
     try:
         return json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return []
+
+
+def _load_research_lines(path):
+    """Load the preliminary FIIS inventory without inventing entries when unavailable."""
+    if not path:
+        return []
+    try:
+        from src.evaluation import load_research_lines
+
+        return load_research_lines(path)
+    except Exception:  # noqa: BLE001
         return []
 
 
@@ -807,7 +839,29 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     run_id = str(config.get("run_id") or request.get("request_id") or "RUN_UNKNOWN")
     engine = _get_engine(config)
     rules = _load_rules(config.get("rules_path"))
+    research_lines = _load_research_lines(config.get("lines_path"))
     roles = _M02Roles()
+    grounding_state: dict[str, Any] = {"backend": None, "errors": []}
+    grounding_channel = None
+
+    def _grounding(task_dict: dict, findings: list[dict] | None = None) -> list[dict]:
+        """Route grounding through the AutoGen conversable agent; same deterministic rules."""
+        nonlocal grounding_channel
+        findings = list(findings or [])
+        try:
+            if grounding_channel is None:
+                from src.grounding_agent import GroundingChannel
+
+                grounding_channel = GroundingChannel(rules)
+            hints = roles.execute("grounding", grounding_channel.hints, task_dict, findings)
+            grounding_state["backend"] = "autogen"
+            roles.set_backend("grounding", "autogen")
+            return hints
+        except Exception as exc:  # noqa: BLE001
+            grounding_state["errors"].append(type(exc).__name__)
+            grounding_state["backend"] = "local_fallback"
+            roles.set_backend("grounding", "local_protocol")
+            return roles.execute("grounding", grounding_hints, task_dict, findings, rules)
 
     trace_events: list[dict] = []
 
@@ -928,7 +982,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 status="completed" if task is not None else "FAILED",
             )
             if task is not None:
-                hints = roles.execute("grounding", grounding_hints, task, [], rules)
+                hints = _grounding(task, [])
                 _emit_trace(
                     stage="grounding_preventive",
                     session_id=None,
@@ -939,7 +993,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     status="completed",
                     extra={"rule_ids": [h.get("rule_id") for h in hints if isinstance(h, dict)]},
                 )
-                evidence = roles.dispatch_evidence(engine, task, grounding_hints_list=hints)
+                evidence = roles.dispatch_evidence(engine, task, research_lines=research_lines, grounding_hints_list=hints)
                 _emit_trace(
                     stage="evidence_retrieval",
                     session_id=None,
@@ -957,7 +1011,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 if not task.get("clarification_questions"):
                     active_session_id = "S1"
                     sessions_executed = 1
-                    init_config = {**config, "max_pairs": min(3, int(config.get("max_pairs", 3)))}
+                    init_config = {**config, "data_engine": engine, "max_pairs": min(3, int(config.get("max_pairs", 3)))}
                     result = run_dialogue(
                         request,
                         task,
@@ -1053,8 +1107,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     validation_final: dict = {}
     if task is not None:
         if evidence is None:
-            hints = roles.execute("grounding", grounding_hints, task, [], rules)
-            evidence = roles.dispatch_evidence(engine, task, grounding_hints_list=hints)
+            hints = _grounding(task, [])
+            evidence = roles.dispatch_evidence(engine, task, research_lines=research_lines, grounding_hints_list=hints)
             _emit_trace(
                 stage="evidence_retrieval",
                 session_id=None,
@@ -1128,7 +1182,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 active_session_id = "S2"
                 sessions_executed += 1
                 previous_draft = _sanitized_draft_snapshot(draft)
-                corr_hints = roles.execute("grounding", grounding_hints, task, findings, rules)
+                corr_hints = _grounding(task, findings)
                 corr_evidence = {
                     **evidence,
                     "grounding_hints": corr_hints,
@@ -1150,7 +1204,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     },
                 )
                 corr_max_pairs = min(1, int(config.get("corrective_max_pairs", 1)))
-                corr_config = {**config, "max_pairs": corr_max_pairs, "min_pairs": 1}
+                corr_config = {**config, "data_engine": engine, "max_pairs": corr_max_pairs, "min_pairs": 1}
                 corr_diagnostic = None
                 try:
                     corr_result = run_dialogue(
@@ -1220,7 +1274,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 extra={"findings": validation_final.get("findings", [])},
             )
     else:
-        evidence = roles.dispatch_evidence(engine, {"retrieval_query": request.get("query", "")})
+        evidence = roles.dispatch_evidence(engine, {"retrieval_query": request.get("query", "")}, research_lines=research_lines)
         _emit_trace(
             stage="evidence_retrieval",
             session_id=None,
@@ -1319,6 +1373,12 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     limitations.append(item.strip())
     if not limitations:
         limitations.append("Asistencia preliminar sujeta a revisión y aprobación de asesor humano.")
+    if grounding_state.get("backend") == "local_fallback":
+        limitations.append(
+            "El Grounding Agent AutoGen no respondió; se aplicó el protocolo local determinista con las mismas reglas."
+        )
+    if not research_lines:
+        limitations.append("No se cargaron líneas de investigación preliminares; no se inventaron entradas.")
 
     prelim_result = {
         "run_id": run_id,
@@ -1464,5 +1524,6 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "trace_path": trace_path,
         "attempts": attempts,
         "diagnostic": diagnostic,
+        "grounding": {**grounding_state, "research_lines": len(research_lines)},
     }
     return run_result

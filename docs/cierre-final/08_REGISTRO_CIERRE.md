@@ -6,13 +6,13 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-03 en curso; CF-03.1 done → CF-03.2 (DataEngine y transferencia al diálogo)
-- Última microtarea verificada: CF-03.1 (R09, R11)
+- Tarjeta activa / microtarea: CF-03 en curso; CF-03.2 done → CF-03.3 (herramientas, líneas y controles)
+- Última microtarea verificada: CF-03.2 (R10, R15)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-03.2 → R10, R15
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 154 tests`, OK
-- Evidencia sanitizada (ruta y versión): `src/run_service.py`, `tests/test_cf03_run_service.py`, smoke `results/runs/CF031_SMOKE/`
-- Siguiente acción exacta: `foco.py show CF-03.2` y leer sus 2 partes
+- Contrato / IDs aplicables: CF-03.3 → R16, R17, R18
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 160 tests`, OK
+- Evidencia sanitizada (ruta y versión): `src/grounding_agent.py`, `src/pipeline.py`, `tests/test_cf03_grounding.py`, `tests/test_pipeline.py`, `tests/test_data_engine.py`
+- Siguiente acción exacta: `foco.py show CF-03.3` y leer sus 2 partes
 - Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
 - G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
 
@@ -105,6 +105,16 @@ Siguiente acción / responsable:
 - **Criterios cubiertos:** R09 (misma construcción y pipeline; paridad semántica entre dos corridas), R11 (IDs y directorios únicos, ID malicioso rechazado, colisión sin sobrescritura, fallo de escritura distinguido, UTF-8 y JSON serializable).
 - **Limitación:** la GUI reutilizará `execute_request` en CF-04; la prueba de paridad GUI/CLI se añade allí.
 - **Siguiente acción:** CF-03.2.
+
+### CF-03.2 — DataEngine y transferencia efectiva al diálogo (Done)
+- **Estado:** Done (R10, R15). 2026-12-08.
+- **A05 resuelto:** el motor creado por `_get_engine` se propaga ahora a las sesiones S1 y S2 (`config.data_engine`), por lo que el despacho opcional de herramientas usa el mismo DataEngine por defecto, sin inyección manual.
+- **A06 resuelto:** `run_pipeline` carga `lines_path` (`data/research_lines.csv`, 9 entradas preliminares) y lo pasa a `build_evidence`; el EvidencePack incluye `research_lines` reales; si no se cargan, se declara en limitaciones y no se inventan.
+- **A07 resuelto:** `src/grounding_agent.py` implementa un `ConversableAgent` de AutoGen 0.2 real (`llm_config=False`, `human_input_mode="NEVER"`, `code_execution_config=False`) cuyo reply determinista invoca la misma `grounding_hints`; el proxy envía por el canal real y recibe las hints. `roles.snapshot()` muestra `backend=autogen` solo cuando el canal se usó; si falla, se registra `local_fallback` y una limitación.
+- **Comando de prueba:** `tests.test_cf03_grounding` → 4 OK; `tests.test_data_engine` → 13 OK; `tests.test_pipeline` → 17 OK; suite completa `Ran 160 tests`, OK.
+- **Criterios cubiertos:** R10 (hash congelado y paridad de IDs/scores entre dos instancias para consultas dev, vacía y OOV), R15 (el EvidencePack real llega al payload del coordinador, del analista y del auditor por transporte AutoGen/CAMEL simulado; `run_id` y `corpus_version` trazables; hints preventivas con GR001).
+- **Limitación:** el uso efectivo de herramientas por el analista sigue siendo opcional y no se fuerza; se prueba en CF-03.3.
+- **Siguiente acción:** CF-03.3.
 
 ## Decisiones y desviaciones
 

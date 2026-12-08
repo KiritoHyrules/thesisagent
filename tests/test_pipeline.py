@@ -778,6 +778,24 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("CLAIM_UNSUPPORTED", messages[5][-1]["content"])
         self.assertIn(initial["selected"]["objective"], messages[4][-1]["content"])
         self.assertIn(revised["selected"]["objective"], messages[8][-1]["content"])
+
+        # R15: the real EvidencePack travels through the AutoGen/CAMEL transport.
+        coordinator_payload = json.loads(messages[1][-1]["content"])
+        analyst_payload = json.loads(messages[2][-1]["content"])
+        audit_payload = json.loads(messages[4][-1]["content"])
+        evidence_ids = [doc["document_id"] for doc in result["evidence"]["documents"]]
+        self.assertTrue(evidence_ids)
+        for payload in (coordinator_payload, analyst_payload, audit_payload):
+            self.assertEqual([doc["document_id"] for doc in payload["evidence"]["documents"]], evidence_ids)
+        self.assertEqual(coordinator_payload["task"]["constraints"]["months"], 4)
+        self.assertEqual(analyst_payload["task"]["constraints"]["months"], 4)
+        self.assertEqual(result["grounding"]["backend"], "autogen")
+        self.assertEqual(result["roles"]["grounding"]["backend"], "autogen")
+        self.assertTrue(result["evidence"]["research_lines"])
+        self.assertIn("GR001", {hint["rule_id"] for hint in result["evidence"]["grounding_hints"]})
+        self.assertEqual({event["run_id"] for event in events}, {"ROLES_HTTP"})
+        evidence_event = [e for e in events if e["event_type"] == "evidence"][0]
+        self.assertEqual(evidence_event["corpus_version"], self.engine.corpus_version)
         self.assertIn(revised["selected"]["objective"], result["report"])
         self.assertEqual([e["status"] for e in events if e["event_type"] in {
             "validation.initial", "validation.final",
