@@ -12,8 +12,8 @@ import json
 import os
 import sys
 
-from src.pipeline import run_pipeline
 from src.request_adapter import RequestValidationError, build_request
+from src.run_service import PersistenceError, execute_request
 
 
 def _build_client():
@@ -69,7 +69,11 @@ def run(argv=None):
         return 2
 
     client = _build_client()
-    result = run_pipeline(request, config={"client": client, "run_id": request["request_id"]})
+    try:
+        result = execute_request(request, client=client)
+    except PersistenceError as error:
+        print(f"No se pudo guardar la ejecución — {error}", file=sys.stderr)
+        return 3
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     return 0
 

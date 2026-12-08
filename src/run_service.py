@@ -1,0 +1,138 @@
+"""Shared execution and persistence boundary for the CLI and the GUI (CF-03.1).
+
+Both entry points call :func:`execute_request`; there is one request construction
+(:mod:`src.request_adapter`) and one pipeline. Each execution owns a unique run
+directory under the resolved project root, so two runs never overwrite each
+other and the engine status stays separate from the storage status.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import re
+import uuid
+from enum import Enum
+from pathlib import Path
+from typing import Any
+
+from src.pipeline import run_pipeline
+from src.request_adapter import RequestValidationError
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_RESULTS_ROOT = PROJECT_ROOT / "results" / "runs"
+_RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+class PersistenceError(RuntimeError):
+    """A run cannot be persisted without overwriting or escaping the results root."""
+
+
+def _json_default(value: Any):
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.asdict(value)
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, (set, tuple)):
+        return list(value)
+    return str(value)
+
+
+def _safe_run_id(value: Any) -> str:
+    if value is None:
+        return uuid.uuid4().hex
+    if not isinstance(value, str) or not _RUN_ID_RE.match(value):
+        raise RequestValidationError(
+            "request_id", "usa solo letras, dígitos, guion o guion bajo (máximo 64 caracteres)"
+        )
+    return value
+
+
+def _resolved_results_root(results_root: str | Path | None) -> Path:
+    base = Path(results_root) if results_root is not None else DEFAULT_RESULTS_ROOT
+    return base.expanduser().resolve()
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        tmp.replace(path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _atomic_write_json(path: Path, data: Any) -> None:
+    text = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False, default=_json_default) + "\n"
+    _atomic_write_text(path, text)
+
+
+def _persist_artifacts(run_dir: Path, result: dict) -> dict:
+    errors: list[str] = []
+    artifacts: dict[str, str] = {}
+    for name, filename, payload in (
+        ("run_json", "run.json", result),
+        ("report_md", "report.md", result.get("report") or ""),
+    ):
+        target = run_dir / filename
+        try:
+            if name == "report_md":
+                _atomic_write_text(target, str(payload))
+            else:
+                _atomic_write_json(target, payload)
+            artifacts[name] = str(target)
+        except (OSError, TypeError, ValueError) as exc:
+            errors.append(f"{name}:{type(exc).__name__}")
+    trace_path = result.get("trace_path")
+    if trace_path:
+        artifacts["trace"] = str(trace_path)
+    else:
+        errors.append("trace_missing")
+    return {"ok": not errors, "run_dir": str(run_dir), "artifacts": artifacts, "errors": errors}
+
+
+def execute_request(
+    request: dict,
+    *,
+    client: Any,
+    config: dict | None = None,
+    results_root: str | Path | None = None,
+) -> dict:
+    """Run the pipeline once and persist JSON, Markdown and trace under a unique directory."""
+    if not isinstance(request, dict):
+        raise RequestValidationError("request", "debe ser un objeto construido por el adaptador")
+    payload = dict(request)
+    run_id = _safe_run_id(payload.get("request_id"))
+    payload["request_id"] = run_id
+
+    base = _resolved_results_root(results_root)
+    run_dir = base / run_id
+    if run_dir.resolve().parent != base:
+        raise PersistenceError("run directory escapes the results root")
+
+    run_config = {**(config or {}), "client": client, "run_id": run_id, "results_dir": str(run_dir)}
+    directory_error = None
+    if base.exists() and not base.is_dir():
+        directory_error = "directory_unavailable:NotADirectory"
+    else:
+        try:
+            run_dir.mkdir(parents=True, exist_ok=False)
+        except FileExistsError as exc:
+            if run_dir.exists():
+                raise PersistenceError(f"run directory already exists: {run_id}") from exc
+            directory_error = "directory_unavailable:FileExistsError"
+        except OSError as exc:
+            directory_error = f"directory_unavailable:{type(exc).__name__}"
+    if directory_error is not None:
+        result = run_pipeline(payload, config={**run_config, "results_dir": None})
+        result["storage"] = {"ok": False, "run_dir": None, "artifacts": {}, "errors": [directory_error]}
+        return result
+
+    result = run_pipeline(payload, config=run_config)
+    result["storage"] = _persist_artifacts(run_dir, dict(result))
+    return result

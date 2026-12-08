@@ -6,14 +6,14 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: CF-02 done → CF-03.1 (adaptador compartido y resultados por ejecución)
-- Última microtarea verificada: CF-02.3 (R07; R08 modular)
+- Tarjeta activa / microtarea: CF-03 en curso; CF-03.1 done → CF-03.2 (DataEngine y transferencia al diálogo)
+- Última microtarea verificada: CF-03.1 (R09, R11)
 - HEAD de trabajo y cambios no committeados: rama `feat/final-product`; ver `git status`
-- Contrato / IDs aplicables: CF-03.1 → R09, R11
-- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 147 tests`, OK
-- Evidencia sanitizada (ruta y versión): `tests/test_pipeline.py`, `src/pipeline.py`
-- Siguiente acción exacta: `foco.py show CF-03.1` y leer su parte
-- Bloqueo / acción humana / trabajo independiente habilitado: R08 monolítico se revalida en CF-03.7/06; G2/G3 requieren a Alex
+- Contrato / IDs aplicables: CF-03.2 → R10, R15
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 154 tests`, OK
+- Evidencia sanitizada (ruta y versión): `src/run_service.py`, `tests/test_cf03_run_service.py`, smoke `results/runs/CF031_SMOKE/`
+- Siguiente acción exacta: `foco.py show CF-03.2` y leer sus 2 partes
+- Bloqueo / acción humana / trabajo independiente habilitado: G2/G3 requieren a Alex; resto offline
 - G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1 en curso; G2–G4 PENDING
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
@@ -96,6 +96,15 @@ Siguiente acción / responsable:
 - **Criterios cubiertos:** R07 (cita ajena, excepción de K, crítico determinista ya cubierto por `test_llm_review_cannot_override_deterministic_critical_findings`, consistencia JSON/MD/traza). R08 modular 147 OK; R08 monolítico se revalida en CF-03.7/CF-06.
 - **Limitación:** la suite monolítica no se re-ejecutó porque la distribución aún no se regenera desde este HEAD (CF-03.7).
 - **Siguiente acción:** CF-03.1.
+
+### CF-03.1 — Adaptador compartido y resultados por ejecución (Done)
+- **Estado:** Done (R09, R11). 2026-12-08.
+- **Cambios:** `src/run_service.execute_request` es la única frontera GUI/CLI: construye `run_id` seguro, resuelve la raíz desde el paquete (no CWD), crea `results/runs/<id>/`, ejecuta `run_pipeline` una vez y persiste `run.json`, `report.md` y la traza con escritura temporal + replace. `main.py` lo usa; `.gitignore` excluye `results/runs/*/`.
+- **Separación motor/guardado:** `storage = {ok, run_dir, artifacts, errors}`; un fallo de directorio o de escritura no altera el estado del motor ni inventa persistencia, y `trace_missing` se reporta como error.
+- **Comando de prueba:** `tests.test_cf03_run_service` → 7 OK; suite completa `Ran 154 tests`, OK. Smoke CLI real sin clave → `storage.ok=True` con `run.json`, `report.md` y traza en `results/runs/CF031_SMOKE/`.
+- **Criterios cubiertos:** R09 (misma construcción y pipeline; paridad semántica entre dos corridas), R11 (IDs y directorios únicos, ID malicioso rechazado, colisión sin sobrescritura, fallo de escritura distinguido, UTF-8 y JSON serializable).
+- **Limitación:** la GUI reutilizará `execute_request` en CF-04; la prueba de paridad GUI/CLI se añade allí.
+- **Siguiente acción:** CF-03.2.
 
 ## Decisiones y desviaciones
 
