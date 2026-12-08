@@ -1,0 +1,1989 @@
+{
+  "version": "1.6",
+  "source_sha256_lf": {
+    "00_MANDATO.md": "7554e18025e3135341ec7a50b8dda092b8f95bb8d2a866aed9ba1ffdde97d1d2",
+    "02_MOTOR_CONTRATOS.md": "4a868ad9ceec413048276b99bde7412a181df828253a47f744d9db8fcee6d1ac",
+    "03_PRODUCTO_UX.md": "6c7cedee62790615999120951a6d79de02a328b5d6142ec3e897cfab0c68f331",
+    "04_NOTEBOOK_CRISP_MLQ.md": "9a5b795c78482d972bacafe7707284156dd92f4bdb29c6acf1a7966569362e90",
+    "05_ACEPTACION_TRAZABILIDAD.md": "0a3c69b99e90d634d3c126437a4aa2c97b27f5bef2b74cb6cb1f10c8c4a00c93",
+    "06_DISTRIBUCION_Y_CIERRE.md": "a8f7a76d3281e7665ae553598b3cba5323400ef84d5e73ea58b0fdbb26776560",
+    "09_INTEGRACION_ANALITICA.md": "bdb8010ef34135071b65108e657fe3709d06c3bdea9feea56e188cb2c1eae624",
+    "10_OPERACION_RIESGOS.md": "f1a7f351f107873750693a1a97bed87db404ffc33050613d76c0404abc65700e",
+    "11_REVISION_SENIOR.md": "4313c4359dc87373e4b59d1ad74bc43b78413a1b0fe9c4f9c7ef541d55f91f63",
+    "07_FUENTES_VERIFICADAS.md": "c80b0d7449cae1e4d09bc5039f1d15ec507e5571aa5bd7a07021a48fe26e751f",
+    "12_EJECUCION_FLASH.md": "ccba1eeca2c43bbd8c85f9e9783f27da756ac92633dcecf326c6ae2a279ae452",
+    "13_MCP_DESARROLLO.md": "7f29ec924238d85f4ed1b9931a2a43f2fef2dfbd6cd2381c938c0c10e1ab9996",
+    "AGENTS_FRAGMENTO.md": "58fa70370d7055bbb702e9c5a6dfd5cf7f6edab4a27548f4851b15b92918dd86"
+  },
+  "criteria": [
+    "R01",
+    "R02",
+    "R03",
+    "R04",
+    "R05",
+    "R06",
+    "R07",
+    "R08",
+    "R09",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R16",
+    "R17",
+    "R18",
+    "U01",
+    "U02",
+    "U03",
+    "U04",
+    "U05",
+    "U06",
+    "U07",
+    "U08",
+    "U09",
+    "U10",
+    "U11",
+    "U12",
+    "U13",
+    "N01",
+    "N02",
+    "N03",
+    "N04",
+    "N05",
+    "N06",
+    "N07",
+    "N08",
+    "N09",
+    "N10",
+    "N11",
+    "N12",
+    "N13",
+    "N14",
+    "N15",
+    "N16",
+    "N17",
+    "N18",
+    "D01",
+    "D02",
+    "D03",
+    "D04",
+    "D05",
+    "D06",
+    "O01",
+    "O02",
+    "O03",
+    "O04",
+    "O05",
+    "O06",
+    "O07",
+    "O08",
+    "O09",
+    "O10",
+    "O11",
+    "O12",
+    "O13",
+    "O14"
+  ],
+  "steps": [
+    {
+      "id": "CF-01.1",
+      "title": "Inventario seguro y versión",
+      "pre": "Ninguna; repo real disponible",
+      "work": "Lee el enunciado PC4 (pp. 2–6 y 8) y A03 del repo autorizado; localiza raíz modular, rama, HEAD, generador existente, distribución local y Python. Usa git status/diff no destructivos; compara hashes del corpus y fuentes públicas autorizadas. Localiza SOLO los dos JSON demo y sus trazas nombradas; no recorras archivos privados. Reconciliar 01/08 y estado PR #31 sin fusionar.",
+      "test": "Comprueba rutas, versiones y hashes con comandos reproducibles. Confirma si código y tests locales difieren del snapshot. No reejecutar V03.",
+      "out": "G0: inventario real, origen de release, ruta de pruebas y brechas por comprobar.",
+      "ids": [],
+      "parts": [
+        [
+          [
+            "00_MANDATO.md",
+            7,
+            17
+          ],
+          [
+            "00_MANDATO.md",
+            18,
+            27
+          ],
+          [
+            "00_MANDATO.md",
+            28,
+            50
+          ],
+          [
+            "00_MANDATO.md",
+            51,
+            58
+          ],
+          [
+            "00_MANDATO.md",
+            59,
+            62
+          ],
+          [
+            "00_MANDATO.md",
+            63,
+            68
+          ],
+          [
+            "00_MANDATO.md",
+            69,
+            72
+          ]
+        ],
+        [
+          [
+            "00_MANDATO.md",
+            73,
+            79
+          ],
+          [
+            "11_REVISION_SENIOR.md",
+            7,
+            10
+          ],
+          [
+            "11_REVISION_SENIOR.md",
+            11,
+            33
+          ],
+          [
+            "11_REVISION_SENIOR.md",
+            34,
+            41
+          ],
+          [
+            "11_REVISION_SENIOR.md",
+            42,
+            51
+          ]
+        ]
+      ],
+      "mcp": "Comprobar capacidades 13 §1 (una vez); CodeGraph solo si índice y alcance seguros. Engram: identidad de proyecto conforme a protocolo. No lookup de prueba Context7."
+    },
+    {
+      "id": "CF-02.1",
+      "title": "Diagnóstico de demos y reproducción",
+      "pre": "CF-01/G0",
+      "work": "Lee JSON demo-20261201-194638 y -195055 si existen y diagnostic/attempts con UTF-8; compara entrada TaskSpec y parser con src/m01.py y main.py local. Identifica causa comprobable o limitación de logs. No inventes raw. Escribe fixture mínima que reproduce el defecto observado sin red.",
+      "test": "Ejecuta test de error/diagnóstico y verifica que datos de una demo no sobrescriben otra. No hacer retry vivo.",
+      "out": "Registro de causa/hipótesis y regresión; sin promesa de diagnóstico si falta evidencia.",
+      "ids": [
+        "R01",
+        "R05"
+      ],
+      "parts": [
+        [
+          [
+            "02_MOTOR_CONTRATOS.md",
+            54,
+            65
+          ],
+          [
+            "11_REVISION_SENIOR.md",
+            11,
+            33
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            58,
+            78
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            11,
+            11
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            15,
+            15
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: recorrido specify_task → parser → diagnóstico → tests; validar líneas reales. Engram: buscar causa anterior solo si 08 no basta."
+    },
+    {
+      "id": "CF-02.2",
+      "title": "Request estructurado y TaskSpec estricto",
+      "pre": "CF-02.1",
+      "work": "Localiza contrato request y `specify_task`. Construye/valida tipos, null vs 0 y restricciones declaradas; preserva query y preguntas legítimas. Prueba parser de JSON directo, malformado, duplicados, tipos, vacío y valores no finitos según 02. Solo corrige deficiencias comprobadas; no forzar respuesta ni introducir segunda extracción LLM.",
+      "test": "Fixtures válidas/inválidas y captura del payload a frontera del backend; invalid input 0 HTTP; NEEDS_CLARIFICATION 0 sesiones; compara restricciones exactamente.",
+      "out": "Constructor validado, parser y pruebas con resultados redactados.",
+      "ids": [
+        "R02",
+        "R03",
+        "R04",
+        "R06"
+      ],
+      "parts": [
+        [
+          [
+            "02_MOTOR_CONTRATOS.md",
+            5,
+            29
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            30,
+            53
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            54,
+            65
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            110,
+            120
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            12,
+            12
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            13,
+            13
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            14,
+            14
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            16,
+            16
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: constructor/request/TaskSpec y callers. Context7: JSON Python 3.12 o API de transporte solo si hay duda; usar firma local."
+    },
+    {
+      "id": "CF-02.3",
+      "title": "Cierre, validación y reporte consistente",
+      "pre": "CF-02.2",
+      "work": "Localiza validate_proposal, auditor semántico, cierre CAMEL y control K. Asegura que excepción o cita ajena no permite SUCCESS. Genera salida final coherente con el dictamen; no confundir cierre local con validez. Preservar controles deterministas críticos.",
+      "test": "Prueba fixture con cita ajena, excepción de K, crítico determinista y veredicto final JSON/MD/traza; suite focalizada modular y monolítica si exportador disponible.",
+      "out": "Regresión de control K, reporte y cierre; R08 final se revalida tras exportación CF-03.7/06.",
+      "ids": [
+        "R07",
+        "R08"
+      ],
+      "parts": [
+        [
+          [
+            "02_MOTOR_CONTRATOS.md",
+            75,
+            89
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            110,
+            120
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            100,
+            108
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            17,
+            17
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            18,
+            18
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: cierre CAMEL, validate_proposal, control K y Report Generator. Engram: guardar causa y prueba si son significativas."
+    },
+    {
+      "id": "CF-03.1",
+      "title": "Adaptador compartido y resultados por ejecución",
+      "pre": "CF-02 offline",
+      "work": "Define una sola frontera de entrada GUI/CLI sobre run_pipeline, resolver rutas desde base real, ID generado seguro y persistencia UTF-8 sin sobrescribir; diferenciar ejecución y fallo de guardado. No duplicar motor.",
+      "test": "Dos ejecuciones offline, mismo request semántico, IDs independientes, path malicioso y fallo de escritura en temporal.",
+      "out": "Adaptador, artefactos y tests de paridad.",
+      "ids": [
+        "R09",
+        "R11"
+      ],
+      "parts": [
+        [
+          [
+            "02_MOTOR_CONTRATOS.md",
+            30,
+            53
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            90,
+            95
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            110,
+            120
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            19,
+            19
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            21,
+            21
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: entradas CLI/GUI, persistencia y adaptador compartido; Context7 solo si duda de Path/serialización/versiones."
+    },
+    {
+      "id": "CF-03.2",
+      "title": "DataEngine y transferencia efectiva al diálogo",
+      "pre": "CF-03.1",
+      "work": "Comprueba parámetros, corpus y ranking; inspecciona build_evidence, despacho real, S1/S2, auditor y validador. Si falta, conecta mismo motor al camino normal y Grounding AutoGen conversable determinista (no nuevo LLM); preserva prompts/protocolo y citas autorizadas.",
+      "test": "Transporte simulado que cruza el adapter real, inspección de payload de ambos roles/auditor, validador, evidencia y trace, ranking paritario. No parchear todo run_dialogue.",
+      "out": "R10/R15 y mapa del seam comprobado, fixtures autorizadas.",
+      "ids": [
+        "R10",
+        "R15"
+      ],
+      "parts": [
+        [
+          [
+            "02_MOTOR_CONTRATOS.md",
+            66,
+            74
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            100,
+            103
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            7,
+            12
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            13,
+            28
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            29,
+            59
+          ]
+        ],
+        [
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            100,
+            108
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            20,
+            20
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            26,
+            26
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: DataEngine → build_evidence → run_dialogue; Context7: AutoGen/CAMEL versiones ratificadas si firma dudosa."
+    },
+    {
+      "id": "CF-03.3",
+      "title": "Herramientas, líneas y efecto de los controles",
+      "pre": "CF-03.2",
+      "work": "Prueba herramientas de solo lectura en camino normal con engine real, no engine inyectado solo en test; valida argumentos y respuestas. Trata research_lines preliminares como contexto separado, no documento/cita oficial; valida licencia y procedencia. Contrasta evidencia suficiente/ausente y referencia ajena en el validador.",
+      "test": "Fixtures autorizadas de herramienta permitida/denegada, metadata adversarial, OOV, cita no autorizada, criticidad, protocolo repetido/rol incorrecto.",
+      "out": "Pruebas R16–R18 y enlace al manifiesto analítico.",
+      "ids": [
+        "R16",
+        "R17",
+        "R18"
+      ],
+      "parts": [
+        [
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            62,
+            67
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            68,
+            71
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            72,
+            77
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            100,
+            108
+          ]
+        ],
+        [
+          [
+            "02_MOTOR_CONTRATOS.md",
+            110,
+            120
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            27,
+            27
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            28,
+            28
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            29,
+            29
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: dispatch_authorized_tool, Grounding, validación y pruebas. Context7: register_reply 0.2.40/CAMEL 0.2.80 si falta contrato API."
+    },
+    {
+      "id": "CF-03.4",
+      "title": "Preflight, consentimiento y ledger único",
+      "pre": "CF-03.1; sin Gemini",
+      "work": "Implementa o reutiliza admisión manual Free Tier/consentimiento, presupuesto 18/run y 36/24h, margen, guard estable entre CLI/GUI y escritura atómica bajo lock del SO. No leer clave real ni resetear ledger. Separar secreto y persistencia.",
+      "test": "Reloj y HTTP falsos; R=20/23, presupuesto desconocido, 19.º intento, dos procesos, reinicio/crash/corrupción, clave canario. Verificar ningún HTTP cuando bloqueado.",
+      "out": "Guard y pruebas de preflight/privacidad/persistencia.",
+      "ids": [
+        "O01",
+        "O02",
+        "O03"
+      ],
+      "parts": [
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            7,
+            22
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            23,
+            34
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            37,
+            44
+          ]
+        ],
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            96,
+            101
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            143,
+            153
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            89,
+            89
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            90,
+            90
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            91,
+            91
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: preflight y ledger compartidos; Context7: locking/persistencia de Python 3.12 si necesario. Sin exponer credenciales."
+    },
+    {
+      "id": "CF-03.5",
+      "title": "Transporte y telemetría bounded",
+      "pre": "CF-03.4",
+      "work": "Conecta único guard antes de cada intento HTTP; cadencia, deadline absoluto, retry clasificado sin SDK duplicado, allowlist HTTPS/TLS, bytes de contexto y métricas conocidas/desconocidas. Reutiliza _Budget/limitador si satisfacen contratos, no crear dos puertas.",
+      "test": "Reloj/transport fake: TTL, 429 conocida/desconocida, timeout, 503, TLS, HTTP200 inválido, falta usage, límite/cadencia/deadline, bytes UTF-8 y error redactado. No elevar caps para pasar fixtures.",
+      "out": "Control de transporte común y métricas verificadas.",
+      "ids": [
+        "R12",
+        "R13",
+        "O04",
+        "O05",
+        "O06",
+        "O07",
+        "O09"
+      ],
+      "parts": [
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            45,
+            51
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            58,
+            78
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            79,
+            87
+          ]
+        ],
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            143,
+            153
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            104,
+            109
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            110,
+            120
+          ]
+        ],
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            137,
+            142
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            22,
+            22
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            23,
+            23
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            92,
+            92
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            93,
+            93
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            94,
+            94
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            95,
+            95
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            97,
+            97
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: transporte, budget, retries, métricas y callers. Context7: SDK OpenAI/HTTPX del lock, documentación Gemini oficial; no API real."
+    },
+    {
+      "id": "CF-03.6",
+      "title": "Modo local y contingencia sin API",
+      "pre": "CF-03.3, CF-03.4",
+      "work": "Expón exploración determinista sin cliente: consulta, documentos/estadísticas y exportación sin propuesta/validación/diálogo ficticios. Conserva resultados previos. Prepara contingencia si modelo no está disponible; no migrar ahora.",
+      "test": "Transporte que falla ante cualquier red; probar sin clave, vacío/OOV, ranking paritario, exportación y cambio de host/modelo denegado. Verificar política de migración sin instalar candidato.",
+      "out": "Modo local usable y pruebas O08/O12.",
+      "ids": [
+        "O08",
+        "O12"
+      ],
+      "parts": [
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            88,
+            95
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            131,
+            136
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            143,
+            153
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            96,
+            99
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            96,
+            96
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            100,
+            100
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: camino local sin client y UI/CLI. Si ruta conocida, lectura directa; no repetir lookup del pipeline."
+    },
+    {
+      "id": "CF-03.7",
+      "title": "Regresión agrupada y exportación monolítica",
+      "pre": "CF-03.1–.6",
+      "work": "Regenera main.py con mecanismo existente o fuente reproducible única. Compara artefacto con fuente; importación no inicia GUI/API. No duplicar cambios a mano. Asegura que los tests de integración ejecutan el camino de release.",
+      "test": "Suite modular y monolítica offline; paridad IDs/scores y contratos; registrar comandos y resultados, sin contar números históricos como PASS.",
+      "out": "Exportación comprobada y G1 motor; CF-04 completará G1 UX.",
+      "ids": [
+        "R14",
+        "R08"
+      ],
+      "parts": [
+        [
+          [
+            "00_MANDATO.md",
+            51,
+            58
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            5,
+            35
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            52,
+            55
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            90,
+            92
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            90,
+            95
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            24,
+            24
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            18,
+            18
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: impacto de seam y fuente única si falta mapa; tests/paridad son autoridad. Engram: decisión de exportación verificada si novedosa."
+    },
+    {
+      "id": "CF-04.1",
+      "title": "Ventana mínima + lanzador + entrada",
+      "pre": "CF-03",
+      "work": "Verifica Tkinter con intérprete real; crear UI pequeña sobre adaptador (import seguro), launcher absoluto a directorio propio y diagnóstico faltantes. Entrada natural y contexto opcional; mapa exacto de campos estructurados. Sin llamada al abrir.",
+      "test": "Fixture de arranque desde CWD ajeno, sin clave, query en español, presupuesto 0, campos desconocidos.",
+      "out": "Primer trayecto vertical local: input → modo local → resultado.",
+      "ids": [
+        "U01",
+        "U03",
+        "U04"
+      ],
+      "parts": [
+        [
+          [
+            "03_PRODUCTO_UX.md",
+            5,
+            12
+          ],
+          [
+            "03_PRODUCTO_UX.md",
+            13,
+            34
+          ],
+          [
+            "03_PRODUCTO_UX.md",
+            37,
+            59
+          ],
+          [
+            "02_MOTOR_CONTRATOS.md",
+            96,
+            99
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            36,
+            51
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            35,
+            35
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            37,
+            37
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            38,
+            38
+          ]
+        ]
+      ],
+      "mcp": "Context7: Tkinter/ttk Python 3.12 para duda real de widgets/lanzador; no imponer otra UI. CodeGraph: adaptador si desconocido."
+    },
+    {
+      "id": "CF-04.2",
+      "title": "Configuración de sesión y worker",
+      "pre": "CF-04.1",
+      "work": "Integra campo clave enmascarado y preflight de 10 (sin comprobar salud real). Reutilizar autorización válida, bloquear doble ejecución, worker y callbacks UI thread; actividad honesta sin inventar progreso. Manejar cierre de ventana sin simular cancelación.",
+      "test": "Canario sintético, worker lento, doble click, cierre de ventana, sesión expirada/cuota bloqueada y error de proveedor; 0 HTTP real.",
+      "out": "Configuración de sesión y ejecución responsive probadas.",
+      "ids": [
+        "U02",
+        "U05",
+        "O10"
+      ],
+      "parts": [
+        [
+          [
+            "03_PRODUCTO_UX.md",
+            60,
+            70
+          ],
+          [
+            "03_PRODUCTO_UX.md",
+            132,
+            147
+          ],
+          [
+            "03_PRODUCTO_UX.md",
+            148,
+            154
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            23,
+            34
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            88,
+            95
+          ]
+        ],
+        [
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            36,
+            36
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            39,
+            39
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            98,
+            98
+          ]
+        ]
+      ],
+      "mcp": "Context7: after, queue y worker/threading en Python 3.12 si duda. CodeGraph: cliente/transporte; no leer credenciales."
+    },
+    {
+      "id": "CF-04.3",
+      "title": "Aclaraciones y resultado por estado",
+      "pre": "CF-04.2",
+      "work": "Renderiza preguntas reales, nueva solicitud explícita con contexto anterior y restricciones. Presentar selected cuando existe; ausencia, FAILED, validación no ejecutada y actividad real sin fabricar.",
+      "test": "Fixtures etiquetadas NEEDS_CLARIFICATION, SUCCESS, PARTIAL con/sin selected, FAILED, crítico y 0 sesiones. No usar provider.",
+      "out": "Pantallas respaldadas por RunResult y pruebas.",
+      "ids": [
+        "U06",
+        "U07",
+        "U08",
+        "U10"
+      ],
+      "parts": [
+        [
+          [
+            "03_PRODUCTO_UX.md",
+            71,
+            83
+          ],
+          [
+            "03_PRODUCTO_UX.md",
+            84,
+            104
+          ],
+          [
+            "03_PRODUCTO_UX.md",
+            105,
+            116
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            40,
+            40
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            41,
+            41
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            42,
+            42
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            44,
+            44
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: RunResult, TaskSpec y estados hacia vistas si no están claros. Leer contrato exacto; no lookup genérico."
+    },
+    {
+      "id": "CF-04.4",
+      "title": "Evidencia, exportación y revisión manual",
+      "pre": "CF-04.3",
+      "work": "Muestra antecedentes recuperados vs citas usadas, estadísticas con denominadores, score no probabilidad, enlaces http(s) autorizados, limitaciones. Exporta MD y abre carpeta; revisión redimensionar/teclado/scroll. No añadir roles ni cosmética innecesaria.",
+      "test": "Fixture con abstract ausente, citas y preliminar; exportación UTF-8 y fallos de escritura, revisión manual. Ejecutar regresión UI y guardas.",
+      "out": "G1 completo cuando R/U/O offline demostrados; capturas redactadas si útiles.",
+      "ids": [
+        "U09",
+        "U11",
+        "U12",
+        "U13"
+      ],
+      "parts": [
+        [
+          [
+            "03_PRODUCTO_UX.md",
+            84,
+            104
+          ],
+          [
+            "03_PRODUCTO_UX.md",
+            117,
+            127
+          ],
+          [
+            "03_PRODUCTO_UX.md",
+            128,
+            131
+          ],
+          [
+            "03_PRODUCTO_UX.md",
+            148,
+            154
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            43,
+            43
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            45,
+            45
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            46,
+            46
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            48,
+            48
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: report/export y evidencia/metrics si se desconoce seam. No sustituir pruebas GUI por grafo."
+    },
+    {
+      "id": "CF-05.1",
+      "title": "Notebook real: entorno, bundle y arranque",
+      "pre": "CF-01; puede avanzar histórico si motor bloqueado",
+      "work": "Crear o completar ipynb único con NB00–06. Carga bundle autorizado por una acción, verificación de hashes/esquema y entorno compatible; importar motor real sin GUI/LLM. No ejecutar pip después de imports binarios. Registrar versión de fuentes.",
+      "test": "nbformat válido, ejecutar celdas iniciales localmente, verificar corpus/manifest. Mock de red tras setup.",
+      "out": "Notebook en disco con portada e inicio reproducible; N01/N02 finales al Run All.",
+      "ids": [
+        "N01",
+        "N02",
+        "N03"
+      ],
+      "parts": [
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            1,
+            8
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            9,
+            19
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            20,
+            23
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            28,
+            28
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            29,
+            29
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            30,
+            30
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            31,
+            31
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            32,
+            32
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            33,
+            33
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            34,
+            34
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            58,
+            59
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            88,
+            91
+          ]
+        ],
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            60,
+            87
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            54,
+            54
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            55,
+            55
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            56,
+            56
+          ]
+        ]
+      ],
+      "mcp": "Context7: nbformat/nbclient/Colab solo si duda concreta; versiones compatibles verificadas. No abrir datos privados ni añadir MCP a notebook."
+    },
+    {
+      "id": "CF-05.2",
+      "title": "Fases 1–2: EDA y preparación con interpretaciones",
+      "pre": "CF-05.1",
+      "work": "Implementa NB07–11 y VIS01–07 usando pandas y motor real. Recalcula tablas y gráficos de distribución, faltantes y longitud; diferencia raw no disponible vs comprobable. Tras cada figura/tabla relevante: lectura cuantificada, interpretación, límite y decisión siguiente. No inventar imputaciones o exclusiones.",
+      "test": "Ejecuta bloque, comprueba conteos y denominadores, títulos/ejes/leyendas y concordancia texto-output. Documentar handoff de las fases 1 y 2.",
+      "out": "Bloques reales de EDA con gráficos e interpretación.",
+      "ids": [
+        "N04",
+        "N13",
+        "N14",
+        "N15"
+      ],
+      "parts": [
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            35,
+            35
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            36,
+            36
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            37,
+            37
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            38,
+            38
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            39,
+            39
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            94,
+            94
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            95,
+            95
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            96,
+            96
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            97,
+            97
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            98,
+            98
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            99,
+            99
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            100,
+            100
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            60,
+            87
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            113,
+            120
+          ]
+        ],
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            127,
+            134
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            57,
+            57
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            66,
+            66
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            67,
+            67
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            68,
+            68
+          ]
+        ]
+      ],
+      "mcp": "Lectura local de scripts/analyze_i2 y artefactos. Context7: pandas/matplotlib versión real si duda. Ejecutar cálculos; no usar MCP para cifras."
+    },
+    {
+      "id": "CF-05.3",
+      "title": "Fase 3: TF-IDF, similitud y consulta editable",
+      "pre": "CF-05.2",
+      "work": "Implementa NB12–17 y VIS08–11. Mostrar parámetros, sparsity, pesos, coseno manual acotado, ranking positivo estable y topic_stats. No densificar matriz completa ni refit al cambiar consulta. Comentarios dinámicos desde resultados y OOV.",
+      "test": "Ejecutar con consulta normal, segunda consulta, vacía y OOV; verificar orden, scores/tolerancia, repetición y texto dinámico.",
+      "out": "Bloques de ingeniería del modelo y paridad inicial, gráficos interpretados.",
+      "ids": [
+        "N05",
+        "N06",
+        "N07",
+        "N13",
+        "N14"
+      ],
+      "parts": [
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            40,
+            40
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            41,
+            41
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            42,
+            42
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            43,
+            43
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            44,
+            44
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            45,
+            45
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            101,
+            101
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            102,
+            102
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            103,
+            103
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            104,
+            104
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            60,
+            87
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            113,
+            120
+          ]
+        ],
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            164,
+            171
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            58,
+            58
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            59,
+            59
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            60,
+            60
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            66,
+            66
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            67,
+            67
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: DataEngine y funciones de ranking si no conocidas. Context7: TF-IDF/coseno de versión del lock si necesario. Ejecutar tests reales."
+    },
+    {
+      "id": "CF-05.4",
+      "title": "Seam analítico y controles ejecutables",
+      "pre": "CF-05.3 y CF-03 para paridad release",
+      "work": "Implementa NB18/VIS17 y NB26 en parte de integración. Construye TaskSpec de inspección etiquetado y EvidencePack real, ejecuta controles positivos/negativos y muestra evidencia de transferencia de tests. Identidad snapshot/release/G2 si existe; no simular conversación viva.",
+      "test": "Probar referencia externa/OOV y paridad contra release. Si G2 aún no existe, marcar pendiente explícito.",
+      "out": "Notebook demuestra uso de evidencia por componentes y manifiesto de integración.",
+      "ids": [
+        "N08",
+        "N17",
+        "N18"
+      ],
+      "parts": [
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            46,
+            46
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            54,
+            54
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            110,
+            110
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            152,
+            157
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            78,
+            89
+          ],
+          [
+            "09_INTEGRACION_ANALITICA.md",
+            90,
+            95
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            61,
+            61
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            71,
+            71
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            72,
+            72
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: EvidencePack → diálogo → validación, localizar tests. No considerar grafo prueba de transferencia; importar funciones reales."
+    },
+    {
+      "id": "CF-05.5",
+      "title": "Fase 4: evaluación de recuperación",
+      "pre": "CF-05.3",
+      "work": "Implementa NB19–21 conforme a filas exactas; verifica ranking y juicios DEV local/ampliados, recalcula P@5 solo cuando hay etiquetas válidas. VIS12/13 con denominadores, diferencias y límites n=3; no atribuir juicio humano inexistente.",
+      "test": "Reproducir 15 pares, verificar cálculo contra evidencia, etiquetar no disponible y no inferir generalización.",
+      "out": "Bloque de evaluación IR y visualizaciones interpretadas.",
+      "ids": [
+        "N09",
+        "N13",
+        "N14"
+      ],
+      "parts": [
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            47,
+            47
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            48,
+            48
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            49,
+            49
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            105,
+            105
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            106,
+            106
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            127,
+            134
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            164,
+            171
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            62,
+            62
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            66,
+            66
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            67,
+            67
+          ]
+        ]
+      ],
+      "mcp": "Leer juicios y artefactos autorizados. No enviar datos a Context7/Engram; no usar memoria para etiquetas. Docs IR ya en 07."
+    },
+    {
+      "id": "CF-05.6",
+      "title": "Evaluación operativa histórica y consumo",
+      "pre": "CF-05.5",
+      "work": "Implementa NB22–25 y VIS14–16 desde DEV01/V03 autorizados, sin reejecutarlos. Lee agregados reales, registra denominadores, fallos TLS/CA, interrupción y faltantes; no fabricar observaciones individuales o superioridad. Distingue versiones.",
+      "test": "Sumas n=8 por brazo, totales conocidos y unidades separados; gráficas y texto coinciden; no human ratings inventados.",
+      "out": "Comparación histórica y análisis de recursos reproducibles.",
+      "ids": [
+        "N10",
+        "N13",
+        "N14",
+        "O13"
+      ],
+      "parts": [
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            50,
+            50
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            51,
+            51
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            52,
+            52
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            53,
+            53
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            107,
+            107
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            108,
+            108
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            109,
+            109
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            127,
+            134
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            158,
+            163
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            164,
+            171
+          ]
+        ],
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            52,
+            57
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            63,
+            63
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            66,
+            66
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            67,
+            67
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            101,
+            101
+          ]
+        ]
+      ],
+      "mcp": "Leer agregados públicos autorizados y calcular; no acceder a holdout. Engram solo si falta procedencia y verificarla contra archivos."
+    },
+    {
+      "id": "CF-05.7",
+      "title": "Fases 5–6, handoffs y calidad",
+      "pre": "CF-05.4–.6",
+      "work": "Completa NB26–28 y VIS18; políticas de despliegue y monitoreo verificables, controles QA por fase con entradas/salidas/decisiones. Incluye escenarios de presupuesto etiquetados; no inventar monitoreo longitudinal ni cuotas. Revisa los 29 NB/18 VIS y correspondencia con matriz.",
+      "test": "Ejecuta assertions, compara matrices y outputs; revisar cada interpretación y figura/panel.",
+      "out": "Notebook completo con QA, handoffs, riesgos, integración y conclusiones.",
+      "ids": [
+        "N11",
+        "N13",
+        "N14",
+        "N15",
+        "N18",
+        "O13"
+      ],
+      "parts": [
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            54,
+            54
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            55,
+            55
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            56,
+            56
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            110,
+            110
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            111,
+            111
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            60,
+            87
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            135,
+            147
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            158,
+            163
+          ]
+        ],
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            52,
+            57
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            64,
+            64
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            66,
+            66
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            67,
+            67
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            68,
+            68
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            72,
+            72
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            101,
+            101
+          ]
+        ]
+      ],
+      "mcp": "Usar 04/07/09/10 y outputs reales. Context7 no es fuente de CRISP-ML(Q); no volver a investigar papers por rutina."
+    },
+    {
+      "id": "CF-05.8",
+      "title": "Run All local + revisión visual + preparación Colab",
+      "pre": "CF-05.1–.7",
+      "work": "Validar notebook real, ejecutar desde kernel limpio local y segunda ejecución/consulta; inspeccionar HTML/visor y salidas. Preparar bundle y guía Colab sin secretos. Revisar paridad de release. Si no existe acceso Colab, entregar artefacto y dejar N12/G3 pendiente remoto.",
+      "test": "Ejecutar nbformat/nbclient si disponible y compatible; guardar resultado y revisar excepciones, gráficos y textos (no imprimir outputs base64).",
+      "out": "Notebook y bundle listos para prueba Colab humana, G3 local probado o bloqueo.",
+      "ids": [
+        "N01",
+        "N02",
+        "N07",
+        "N12",
+        "N13",
+        "N14",
+        "N15",
+        "N16",
+        "N17",
+        "N18",
+        "O13"
+      ],
+      "parts": [
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            121,
+            126
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            148,
+            151
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            164,
+            171
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            52,
+            55
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            68,
+            73
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            54,
+            54
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            55,
+            55
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            60,
+            60
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            65,
+            65
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            66,
+            66
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            67,
+            67
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            68,
+            68
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            69,
+            69
+          ]
+        ],
+        [
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            71,
+            71
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            72,
+            72
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            101,
+            101
+          ]
+        ]
+      ],
+      "mcp": "Context7: ejecución nbclient/nbformat si error de API; no duplicar consulta de CF-05.1. Inspeccionar outputs localmente."
+    },
+    {
+      "id": "CF-06.1",
+      "title": "Paquete técnico reproducible y guía",
+      "pre": "CF-04 y CF-05 offline",
+      "work": "Regenera distribución única, launcher, requirements completos de app (deps notebook separados) y README. Instala en entorno limpio compatible, validar pip check e imports, no usar Python incorrecto ni venv global.",
+      "test": "Launcher CWD ajeno, imports, pruebas release, instrucciones ejecutables; no depender de credencial para smoke local.",
+      "out": "Paquete técnico candidato e instrucciones de usuario/profesor del curso.",
+      "ids": [
+        "D01",
+        "D02",
+        "D03",
+        "R14"
+      ],
+      "parts": [
+        [
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            5,
+            35
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            36,
+            51
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            52,
+            55
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            56,
+            67
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            78,
+            78
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            79,
+            79
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            80,
+            80
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            24,
+            24
+          ]
+        ]
+      ],
+      "mcp": "CodeGraph: dependencias/imports de exportación si realmente falta mapa; Context7 solo ante incompatibilidad de entorno. No añadir MCP a requisitos."
+    },
+    {
+      "id": "CF-06.2",
+      "title": "Allowlist, manifest y riesgos residuales",
+      "pre": "CF-06.1",
+      "work": "Preparar ZIP app y bundle Colab autorizados, manifest SHA, excluir secretos/ledger/holdout/.git/.venv y artefactos privados. Revisar dependencias y evidencias de OP; no incluir docs de dirección ni lector en producto.",
+      "test": "Verificar extracción segura/duplicados/hash, escaneo redactado de canario, inspección de lista; no decir sin CVEs sin prueba.",
+      "out": "Candidato empaquetado y registro de riesgos O14 para cierre.",
+      "ids": [
+        "D04",
+        "D05",
+        "O14"
+      ],
+      "parts": [
+        [
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            68,
+            73
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            80,
+            83
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            84,
+            89
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            90,
+            92
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            102,
+            130
+          ]
+        ],
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            143,
+            153
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            81,
+            81
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            82,
+            82
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            102,
+            102
+          ]
+        ]
+      ],
+      "mcp": "Comprobar allowlist y exclusión de .codegraph, .engram, caches/configs/historial. No leer contenido reservado ni exportar memoria."
+    },
+    {
+      "id": "CF-07.1",
+      "title": "G2: única demo real autorizada",
+      "pre": "CF-06 y G1; Alex confirma cuenta y autoriza",
+      "work": "Preparar consulta pública DEV compatible, no holdout. Alex introduce API key en GUI. Verificar preflight real y presupuesto; una ejecución y diagnóstico, segunda solo nueva autorización si procede. Registrar evidencia del mismo run ID; no exigir SUCCESS artificial.",
+      "test": "G2/O11 según 05: TaskSpec usable, sesiones reales, propuesta sustantiva y validación, informe/traza; si falta, bloqueo, modo local y evidencia histórica etiquetada.",
+      "out": "Evidencia G2 real o bloqueo explícito; nunca solicitar clave por chat.",
+      "ids": [
+        "O11"
+      ],
+      "parts": [
+        [
+          [
+            "10_OPERACION_RIESGOS.md",
+            131,
+            136
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            23,
+            34
+          ],
+          [
+            "10_OPERACION_RIESGOS.md",
+            37,
+            44
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            106,
+            115
+          ]
+        ],
+        [
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            74,
+            79
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            99,
+            99
+          ]
+        ]
+      ],
+      "mcp": "No usar MCP para enviar consulta, credencial o resultados privados. Engram no acredita demo. Prueba autorizada en GUI real."
+    },
+    {
+      "id": "CF-07.2",
+      "title": "G3: Colab real (CPU, sin API)",
+      "pre": "CF-05.8; puede hacerse antes de G2",
+      "work": "Abrir ipynb/bundle en Colab, runtime limpio, subir datos, Run All y cambiar query; si no hay acceso, Alex ejecuta con guía. Guardar versiones, salidas autorizadas y revisión visual. No confundir local con remoto.",
+      "test": "G3 N01–18/O13: corpus hash, paridad, celdas, gráficos, interpretaciones y controles, 0 llamadas LLM.",
+      "out": "Resultado Colab real o PENDIENTE_COLAB con pasos exactos.",
+      "ids": [
+        "N12",
+        "O13"
+      ],
+      "parts": [
+        [
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            148,
+            151
+          ],
+          [
+            "04_NOTEBOOK_CRISP_MLQ.md",
+            164,
+            171
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            106,
+            115
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            65,
+            65
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            101,
+            101
+          ]
+        ]
+      ],
+      "mcp": "Context7: diagnóstico Colab/nbclient solo si error real y pregunta sanitizada. No instalar MCP en Colab ni usar Gemini."
+    },
+    {
+      "id": "CF-08.1",
+      "title": "G4: cierre sin falsas declaraciones",
+      "pre": "CF-07 o bloqueos declarados",
+      "work": "Reconciliar todos los IDs y OP; revisión de cambios/artefactos, verificar hashes finales, enlazar E01/E04 y estado PR real. Mantener pendientes humanos de V03 y segunda máquina. Generar acta/rutas y próximos pasos mínimos, no otra auditoría interminable.",
+      "test": "Matriz 05 completa con evidencia o bloqueo por criterio, G0–G4 y manifest revisados; si G2/G3 pendientes entregar candidato, no aceptación total.",
+      "out": "Entrega técnica y notebook; registro de versiones, pruebas y límites.",
+      "ids": [
+        "D06",
+        "O14"
+      ],
+      "parts": [
+        [
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            74,
+            79
+          ],
+          [
+            "06_DISTRIBUCION_Y_CIERRE.md",
+            90,
+            92
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            106,
+            115
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            116,
+            132
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            133,
+            135
+          ],
+          [
+            "11_REVISION_SENIOR.md",
+            52,
+            54
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            83,
+            83
+          ],
+          [
+            "05_ACEPTACION_TRAZABILIDAD.md",
+            102,
+            102
+          ]
+        ]
+      ],
+      "mcp": "Engram: handoff/resumen significativo conforme al host después de 08, sin duplicar sesiones. Verificar exclusiones y gates con evidencia, no memoria."
+    }
+  ]
+}

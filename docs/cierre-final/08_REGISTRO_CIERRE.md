@@ -1,0 +1,175 @@
+# 08 · Registro operativo y evidencias (completar durante la ejecución)
+
+> **Ejecución v1.6 (Flash + MCP):** Única bitácora de trabajo. Usar el bloque RESUME al inicio (actualizarlo al terminar una microtarea y antes de cerrar sesión o compactar). No sobrescribir historial previo al importar. La ruta es estática; las evidencias y estados reales se mantienen aquí y en 01 según sus responsabilidades. No persistir texto privado, API keys ni logs completos. Engram es auxiliar: registrar descubrimientos selectivos según 13, nunca estados paralelos ni material reservado.
+
+**Estado inicial:** pendiente de inventario local. No completar resultados por anticipado. Mantener este archivo actualizado en rama de cierre; no incluir secretos ni consultas reservadas. Logs extensos redactados en ruta local, citar su hash/ruta autorizada. Si se usa el tablero histórico, enlazar los IDs CF a sus tarjetas E01/E04 y actualizar allí estado macro; no duplicar estados incompatibles.
+
+## RESUME — actualizar en cada microtarea (máximo 15 líneas)
+
+- Tarjeta activa / microtarea: CF-01 done → CF-02.1 (diagnóstico de demos)
+- Última microtarea verificada: CF-01.1 (G0) — inventario y reconciliación de 8-dic-2026
+- HEAD de trabajo y cambios no committeados: rama `feat/final-product` desde `origin/main` 30a0c91; ver `git status`
+- Contrato / IDs aplicables: CF-01.1 → G0; entradas de CF-02 → R01–R08
+- Último comando y resultado real: `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 132 tests`, OK, 50.3 s
+- Evidencia sanitizada (ruta y versión): `docs/cierre-final/08_REGISTRO_CIERRE.md`, inventario G0 abajo
+- Siguiente acción exacta: `foco.py show CF-02.1`, leer su parte y diagnosticar las dos demos
+- Bloqueo / acción humana / trabajo independiente habilitado: G2 (llamada viva) y G3 Colab requieren a Alex; CF-02..CF-06 avanzan offline
+- G0/G1/G2/G3/G4: G0 PASS con limitaciones; G1–G4 PENDING
+
+Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
+
+## Inventario G0
+
+| Campo | Valor real |
+|---|---|
+| Fecha/hora/zona | 2026-12-08, America/Lima (UTC-05:00) |
+| Raíz repo / rama / HEAD / tree | `C:\Users\alexa\Desktop\Ciclo 26-1\Analitica de Datos\PC4\thesisagent`; `feat/final-product` (creada desde `origin/main`); HEAD `30a0c915c80aba1d8f6b3fb1b07655c5a4215e7b`; tree `32770c29ad9795577362f176df48900f9b23adf3` |
+| Estado worktree y archivos locales preservados | Sin cambios destructivos. Untracked preservados: `.atl/`, `Demo_ThesisAgent/`, `Demo_ThesisAgent.zip`. Sin `.env`. Ramas locales conservadas, incluida `docs/final-laccei-paper` (3 commits sin push). |
+| Ruta distribución monolítica y hash inicial | `PC4\delivery\technical-package\ThesisAgentAI`; `main.py` 292 455 bytes, 7 158 líneas, SHA-256 `b2375efd803c5d8f0c2cfe5c6a11acb00956d76bc2bf0fc3ac2d108e16a6f6bc` |
+| Generador/exportación y paridad | `PC4\delivery\e04-staging\tools\build_monolith.py` (18 049 bytes). `build_report.json`: `code_sha` 30a0c91 = HEAD real, `tree_sha` 32770c29 = tree real. Los `tests/` del paquete son idénticos a `tests/` del repo salvo finales de línea CRLF/LF (diff 174/174 solo EOL). No hay dos implementaciones divergentes: una fuente modular y un derivado mecánico. |
+| Corpus hash | `ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba` — coincide con el valor del mandato |
+| PR #31 estado/head, evidencia usada | Abierto, no fusionado, no modificado. Head `c20c44385be26ca07691950d0cbcbc5b1ae7c2c9`, base `main`. Coincide con el mandato. |
+| Python y versiones reales | Global `Python 3.15.2`; `uv 0.13.9`; repo `.venv` creado con CPython `3.12.16` (semilla pip) e instalado `requirements-common.lock.txt`; `pip check` → `No broken requirements found`. |
+| MCP dev: CodeGraph (raíz/índice), Context7 (herramientas/versión), Engram (proyecto/hooks); fallback | CodeGraph: herramienta MCP expuesta, **sin `.codegraph/` en la raíz** → NO INDEX; no se inicializa (13 §2: autorización y privacidad) → búsqueda local `Select-String`/lectura directa. Context7: `resolve-library-id` y `query-docs` expuestas → DISPONIBLE (sin lookup de prueba). Engram: `mem_current_project` → `thesisagent`, `git_remote`, cwd coincide → DISPONIBLE. Ninguno es dependencia del producto. |
+| Demos/diagnósticos/trazas disponibles | Solo las dos nombradas: `resultados/demo-20261201-194638.json` (NEEDS_CLARIFICATION, 2 llamadas, 470 tokens, 0 sesiones, traza 38 108 ms) y `demo-20261201-195055.json` (PARTIAL/`task_spec_missing`, `diagnostic.stage=task_specification_decode`, `ValueError`, HTTP 200, 1 llamada, 533 tokens, 3.328 s), más `trace-demo-01.jsonl` (8 eventos) y `resultados/verificacion-*.json`. |
+| Notebook existente (si alguno) | No existe `.ipynb` en el repositorio. G3 se construye en CF-05. |
+| Estado Kanban histórico relevante | CF-01 Ready (01 §3). CF-02–CF-08 Backlog. `PR #31` bloqueado para fusión, no para lectura. |
+
+**Enunciado PC4.** `PC4.pdf` no está en el repositorio; se localizó en `C:\Users\alexa\Downloads\PC4.pdf` (8 páginas) y se extrajo su texto localmente con `pypdf`. Entregable 3 exige `main.py` único, `README.md` (descripción, fases, pasos) y `requirements.txt`; arquitectura mínima de 6 agentes nombrados. No se copió al repositorio.
+
+**Brechas confirmadas en CF-01 (entrada a CF-02/03):** el CLI modular envía `career=None`, `months=None`, `skills=[]`, `data_constraints=[]` y no propaga `budget`, `hardware` ni `data_access`; el `TaskSpec` resultante conserva `constraints` nulos, coherente con la demo 195055. El segundo fallo es de decodificación del `TaskSpec` (`ValueError`, HTTP 200), no de red. La distribución no incluye GUI ni notebook.
+
+
+## Registro por tarjeta (copiar bloque por ejecución)
+
+```
+CF-ID:
+Estado: Ready / In progress / Review / Done (+ Blocked si aplica)
+Inicio / fin reales:
+Dependencias verificadas:
+Archivos consultados y versión:
+Causa demostrada / incertidumbre:
+Cambios mínimos realizados:
+Comando de prueba:
+Resultado real / número de pruebas / versión:
+Ruta de artefacto y hash si aplica:
+Criterios de 05 cubiertos:
+Riesgo o limitación pendiente:
+Siguiente acción / responsable:
+```
+
+### CF-01.1 — Inventario seguro y versión (Done)
+- **Estado:** Done (G0). Inicio/fin reales: 2026-12-08.
+- **Dependencias verificadas:** repo real, `origin/main`, PR #31, distribución y generador localizados.
+- **Archivos consultados:** `PC4.pdf` (pp. 1–8, extracción local), `results/decisions/A03.md`, `results/poc/M01.md`, `build_report.json`, `evidencia/VERIFICACION_ENTREGA.md`, `src/*.py`, `tests/*`, `config/project.json`, las dos demos y `trace-demo-01.jsonl`.
+- **Causa demostrada:** CLI modular envía campos vacíos y no propaga `months`/restricciones; el segundo fallo es `ValueError` de decodificación del `TaskSpec` con HTTP 200.
+- **Cambios mínimos:** importación de `docs/cierre-final/` (27 archivos) y fusión de `AGENTS_FRAGMENTO.md` en `AGENTS.md`. Sin cambios de código en CF-01.
+- **Comando de prueba:** `python docs/cierre-final/ejecucion/foco.py check` → `OK documental: 28 microtareas, 8 CF, 69 criterios, NB00–28, VIS01–18`; `.venv\Scripts\python.exe -B -m unittest discover -s tests` → `Ran 132 tests`, OK.
+- **Criterios de 05 cubiertos:** G0.
+- **Limitación:** no hay índice CodeGraph de este repo; el enunciado no está versionado; G2/G3 requieren a Alex.
+- **Siguiente acción:** CF-02.1.
+
+## Decisiones y desviaciones
+
+| ID | Fecha | Problema | Evidencia | Alternativas | Decisión y razón | Impacto en experimento/release | Aprobación si requerida |
+|---|---|---|---|---|---|---|---|
+| DEC-01 | PENDIENTE | — | — | — | — | — | — |
+
+No repetir A03 ni editar decisiones históricas. Registrar cambios posteriores a V03; las decisiones de UX/Colab no modifican experimentos ya realizados.
+
+## Diagnóstico de demos
+
+| Demo | Status / close_reason | diagnostic y attempts | causa demostrada o desconocida | prueba regresión | corrección |
+|---|---|---|---|---|---|
+| 194638 | NEEDS_CLARIFICATION informado | PENDIENTE inspección local | PENDIENTE | PENDIENTE | PENDIENTE |
+| 195055 | PARTIAL/task_spec_missing informado | PENDIENTE inspección local | PENDIENTE | PENDIENTE | PENDIENTE |
+
+## Matriz de aceptación
+
+Registrar resultados por ID de 05, con PASS / FAIL / BLOCKED / PENDING / N/A justificado (N/A solo si el criterio lo permite). Añadir filas necesarias, no marcar toda la matriz PASS con una sola suite.
+
+| ID(s) | Estado | Comando/observación | versión | evidencia | limitación |
+|---|---|---|---|---|---|
+| R01–R18 | PENDIENTE | — | — | — | — |
+| U01–U13 | PENDIENTE | — | — | — | — |
+| N01–N18 | PENDIENTE | — | — | — | — |
+| D01–D06 | PENDIENTE | — | — | — | — |
+| O01–O14 | PENDIENTE | — | — | — | — |
+
+## Evidencias del notebook y control de revisión v1.1
+
+Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar solo criterios modificados. Registrar los impactos: CF-04 elimina la interpretación de un rol docente; CF-05 incorpora VIS01–18 y N13–N16; CF-06/07/08 verifican esas evidencias y la entrega académica separada. No invalidar pruebas previas de motor por este ajuste documental ni volver a ejecutar V03. Si ya existe un notebook, evaluar su brecha frente a 04 y completarla incrementalmente. No recrearlo por defecto.
+
+| Evidencia | Estado | Ruta / observación |
+|---|---|---|
+| Matriz de VIS01–18 (incluye condicionados y motivos) | PENDIENTE | — |
+| Interpretación por figura/panel y tablas; verificación de valores | PENDIENTE | — |
+| Handoffs de las seis fases y QA transversal | PENDIENTE | — |
+| Revisión visual real del notebook ejecutado y cambio de consulta | PENDIENTE | — |
+| Distinción estudiante vs profesor del curso en UX/entrega | PENDIENTE | — |
+
+## Gates finales
+
+| Gate | Estado | Evidencia | Acción humana pendiente |
+|---|---|---|---|
+| G0 identidad | PASS con limitaciones | Inventario 08; `foco.py check` OK; corpus y `build_report` coinciden con HEAD; 132/132 tests | Ninguna |
+| G1 offline | PENDIENTE | — | — |
+| G2 demo real GUI | PENDIENTE | — | Alex autoriza e introduce clave en GUI |
+| G3 notebook local | PENDIENTE | — | — |
+| G3 Colab remoto | PENDIENTE | — | Alex ejecuta si agente no puede acceder |
+| G4 paquete | PENDIENTE | — | confirmar recepción y envío |
+
+## Rutas finales
+
+- Launcher real:
+- main.py y directorio del producto:
+- Paquete técnico ZIP y hash:
+- Notebook .ipynb:
+- Bundle Colab ZIP y hash:
+- Guía Colab:
+- Informe de pruebas de release:
+- README:
+- Manifiesto:
+
+## Evidencia de V03 y pendientes científicos
+
+Conservar agregados originales sin modificar. No hay juicios humanos V03 documentados en c20c443; si se dispone de otros autorizados, verificar procedencia y exposición real antes de incluir. No crear puntuaciones de consenso ni acceder a holdout. Verificación en segunda máquina y formalidades históricas E01/E04: registrar si se cumplen con evidencia real. Paper/presentación fuera de alcance.
+
+**Declaración de cierre:** PENDIENTE. No declarar entrega al docente, aprobación de tesis ni superioridad multiagente. Especificar qué funciona, qué se comprobó y qué queda pendiente.
+
+## Control de revisión v1.2 e integración
+
+Preservar evidencias existentes de 08 y estados reales. Registrar solo criterios nuevos o afectados. Referencia normativa 09. No alterar V03 ni declarar que correcciones posteriores fueron evaluadas en él.
+
+| Evidencia | Estado | Ruta/observación |
+|---|---|---|
+| Motor normal llega a herramientas S1/S2 (R16), o corrección y regresión | PENDIENTE | — |
+| Inventario de líneas preliminares y decisión documentada (R17) | PENDIENTE | — |
+| Transferencia del EvidencePack a diálogo/auditor/validador e informe (R15) | PENDIENTE | — |
+| Contraste determinista con evidencia/cita inválida (R18) | PENDIENTE | — |
+| UI distingue recuperado/citado y muestra estadísticas reales (U13) | PENDIENTE | — |
+| NB18/VIS17 y NB26 reproducen integración y distinguen modos (N17–18) | PENDIENTE | — |
+| Manifiesto de integración con referencias a pruebas y versión release | PENDIENTE | — |
+
+CF-05 adelantada solo permite cerrar el análisis histórico antes de CF-03; paridad e integración de release se comprueban después. Si un resultado vivo no está disponible, mantener G2 pendiente. Registrar causas y evidencia, no inventar salidas.
+
+## Control de revisión v1.3: operación y riesgo (completar, no persistir credenciales)
+
+Preservar 08 existente al importar por diff. Registrar políticas nuevas y su comprobación en CF-01/02/03/04/05/06/07/08, sin volver a iniciar tarjetas satisfechas. O01–O10/O12 offline; O11 vivo autorizado; O13 notebook; O14 release. Si alguna guarda propuesta impide flujo legítimo, registrar bytes/tiempo y causa, probar mejora mínima sin alterar restricciones/evidencia; no ampliar cap a ciegas.
+
+| Evidencia de aceptación | Estado inicial | Resultado real / enlace seguro |
+|---|---|---|
+| Preflight Free Tier sin facturación confirmado por Alex, modelo, fecha, límites y margen suficientes; sin ID cuenta/clave | PENDIENTE | — |
+| Ledger compartido GUI/CLI, persistencia, lock y guardas; pruebas con reloj/transporte | PENDIENTE | — |
+| Retry y errores clasificados; telemetría sin secretos y faltantes diferenciados | PENDIENTE | — |
+| Pruebas de ausencia de red en arranque, local, exportación y notebook | PENDIENTE | — |
+| Demo viva G2: versión, run ID, intentos, tokens conocidos/faltantes, latencia, estado, dictamen | PENDIENTE | — |
+| Si G2 falla: diagnóstico, nueva autorización o decisión de usar contingencia sin más llamadas | PENDIENTE | — |
+| G3 y revisión interpretativa de recursos/risks O13 | PENDIENTE | — |
+| Manual, manifiesto, riesgo residual O14 | PENDIENTE | — |
+
+Matriz de riesgos operativa: usar OP01–OP22 de 10. Para cada fila registrar `ID | estado (ABIERTO / CONTROL PROBADO / PARCIAL / ACEPTADO CON LÍMITE) | control y versión | criterio O/R/U/N/D | evidencia redactada | riesgo residual | siguiente acción y responsable`. No declarar mitigado por especificación escrita; no convertir riesgos del proveedor en cerrados por mock. Enlazar riesgos históricos existentes sin sobrescribirlos. Registrar solo datos no sensibles de preflight necesarios para reproducibilidad; no almacenar dashboard/captura de cuenta o ledger real en Git/ZIP. El costo y la capacidad real del proveedor son desconocidos si no se observan. El uso local no sustituye al panel. El modelo alternativo no está probado.
+
+## Revisión v1.4 (completar por excepción)
+
+11 contiene hallazgos del snapshot y decisiones de diseño, no hechos nuevos del monolito. Por cada hallazgo aplicable registrar `presente / ya resuelto / no verificable` con función/versión, test o razón, acción mínima y IDs existentes de 05. Si un hallazgo se descartó por evidencia local, no implementar su solución sugerida. Registrar diferencia entre resultado del motor y estado de guardado, control K y veredicto final, compatibilidad Grounding AutoGen, tests de frontera, entorno Colab y paridad. No duplicar matriz ni logs en este registro. Si aparece un riesgo de seguridad explotable, registrar impacto, mitigación o bloqueo. Solo añadir evidencia nueva, conservar los registros previos del equipo.
