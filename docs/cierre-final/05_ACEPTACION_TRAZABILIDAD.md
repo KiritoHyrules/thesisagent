@@ -153,3 +153,10 @@ esults/qa/ui/ (inicio, configuración, procesamiento, antecedentes local, gráfi
 - **Grounding:** los hallazgos iniciales (incluido `DATA_AVAILABILITY_RISK`) se transfieren a S2 con sus acciones; el estado sigue REVISE/PARTIAL.
 - **UI:** resumen propuesta/viabilidad/riesgos/acciones, telemetría en Actividad, propuesta por secciones, alternativas, cronograma y referencias en tablas, informe legible y validación en español.
 - **Límite:** G2 favorable como demostración funcional de v1.7; G4 no aceptado; sin merge.
+
+## Cierre definitivo v1.8 — run a2b015b9
+
+- **Run auditado:** `a2b015b9eb404e5f9d1236cae2a74165` (PARTIAL/REVISE, 42.672 s, 6 intentos, 27 829 tokens, 4 turnos, 14 eventos, `call_limit`). Se conserva sin modificar como fixture `tests/fixtures/g2_run_v18/`.
+- **IDs:** un `L...` en `reference_ids` ya no se reporta como `REF_UNKNOWN`; se clasifica como línea (`LINE_ID_AS_REFERENCE`), se muestra aparte y no sustituye una referencia. Un `D...` desconocido sigue siendo CRITICAL. El control K verifica documentos y líneas con alcance explícito.
+- **S2:** al no concluir, los hallazgos semánticos iniciales se conservan como pendientes (`SEMANTIC_REVIEW_PENDING`), con estado REVISE; no se declaran resueltos.
+- **Límite:** G2 favorable como demostración funcional; G4 no aceptado; sin merge.

@@ -6,14 +6,14 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: cierre de defectos G2 v1.8; G4 pendiente
-- Última microtarea verificada: P0/P1 sobre el run real G2 (restricciones, evidencia, grounding, resumen/propuesta/informe/validación), fixture etiquetado y rebuild
-- HEAD de trabajo: rama `feat/final-product`; checkpoint `89731a7` (push y PR #32)
+- Tarjeta activa / microtarea: cierre definitivo de aceptación v1.8; G4 pendiente
+- Última microtarea verificada: IDs documentales vs líneas, control K con alcance explícito y hallazgos semánticos pendientes cuando S2 no concluye; fixtures v1.7/v1.8
+- HEAD de trabajo: rama `feat/final-product`; checkpoint `4e55dc2` (push y PR #32)
 - Contrato / IDs aplicables: G2/O11 favorable funcional, G3/N12/O13 reconciliado, G4/O14 pendiente, U/O de 05
-- Último comando y resultado real: modular `Ran 291 tests` OK (1 skip DPAPI); monolito `241 ran, 0 failures, 0 errors, 2 skipped`; paquete `Ran 110 tests` OK (1 skip fixture); 20 capturas reales en `results/qa/ui/`
-- Evidencia sanitizada (ruta y versión): `results/qa/ui/*.png`, `tests/fixtures/g2_run_v17/`, `results/qa/gui_smoke.json`, `vulnerability_review.md`
-- Siguiente acción exacta: publicar el checkpoint v1.8 en PR #32; G4 requiere decisión de Alex; no fusionar
-- Bloqueo / acción humana / trabajo independiente habilitado: G4/decisión de release; G2 vivo ya demostrado; G3 sin re-ejecución
+- Último comando y resultado real: modular `Ran 300 tests` OK (1 skip DPAPI); monolito `250 ran, 0 failures, 0 errors, 2 skipped`; paquete `Ran 110 tests` OK (1 skip fixture); 26 capturas en `results/qa/ui/`
+- Evidencia sanitizada (ruta y versión): `results/qa/ui/*.png`, `tests/fixtures/g2_run_v17/`, `tests/fixtures/g2_run_v18/`
+- Siguiente acción exacta: publicar el informe final de aceptación en PR #32; G4 requiere decisión de Alex; no fusionar
+- Bloqueo / acción humana / trabajo independiente habilitado: G4/decisión de release; G2 favorable; G3 reconciliado
 - G0/G1/G2/G3/G4: G0 PASS; G1 PASS offline; G2 favorable como demo funcional (PARTIAL/REVISE); G3 local PASS y Colab reconciliado; G4 candidato con pendientes
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
@@ -249,7 +249,15 @@ Siguiente acción / responsable:
 - **UI:** resumen propuesta/viabilidad/riesgos/acciones; telemetría en Actividad; propuesta por secciones; alternativas; cronograma y referencias en tablas; informe Markdown legible; validación en español con separación determinista/semántica; PARTIAL con «Reintentar» explícito.
 - **Evidencia visual:** 20 capturas en `results/qa/ui/` (seis del run real como fixture declarado).
 - **Regresión v1.8:** modular `Ran 291 tests` OK (1 skip); monolito `241 ran, 0 failures, 0 errors, 2 skipped`; paquete `Ran 110 tests` OK (1 skip fixture).
-- **Hashes v1.8 (paquete desde `89731a7`):** monolito `07f5271c796201ef180428d3bf9beabcba69e8f59dfabdfa305eb907ecf42ca1` (11 756 líneas); app ZIP `fc8351bbc233ed8d8be349cca410aac020b413a0b4e1876e71a128c15c5d4cf4` (263 103 bytes); soporte académico `f0e5150b11668768be805b86e688b8b139e59260f0067018a6484ef251c9d226` (1 056 152 bytes); notebook y bundle sin cambios; `MANIFEST.json` con 59 archivos.
+- **Hashes v1.8-rc (histórico, sustituidos por el cierre definitivo):** monolito `07f5271c796201ef180428d3bf9beabcba69e8f59dfabdfa305eb907ecf42ca1` (11 756 líneas); app ZIP `fc8351bbc233ed8d8be349cca410aac020b413a0b4e1876e71a128c15c5d4cf4` (263 103 bytes); soporte académico `f0e5150b11668768be805b86e688b8b139e59260f0067018a6484ef251c9d226` (1 056 152 bytes); notebook y bundle sin cambios; `MANIFEST.json` con 59 archivos.
+### Cierre definitivo de aceptación v1.8 (run a2b015b9, 8-dic-2026)
+- **Run real preservado:** `a2b015b9eb404e5f9d1236cae2a74165` (PARTIAL/REVISE, `call_limit`) copiado sin modificar a `tests/fixtures/g2_run_v18/`; no se repite ni se presenta como SUCCESS.
+- **IDs:** `src/identifiers.py` separa `document_id` y `line_id`; `REF_UNKNOWN` queda reservado a documentos inexistentes, `LINE_ID_AS_REFERENCE`/`LINE_ID_UNKNOWN` explican las líneas; una propuesta sin documentos válidos sigue bloqueada. Control K verifica ambos espacios (`scope=document_and_research_line_ids`).
+- **S2 pendiente:** `_semantic_pending_findings` conserva los hallazgos semánticos iniciales como `pending` y agrega `SEMANTIC_REVIEW_PENDING` cuando S2 no concluye o no hay auditoría final; el estado permanece REVISE/PARTIAL.
+- **Evidencia:** 26 capturas en `results/qa/ui/` (incluye run v1.8 con validación pendiente).
+- **Regresión:** modular `Ran 300 tests` OK (1 skip); monolito `250 ran, 0 failures, 0 errors, 2 skipped`; paquete `Ran 110 tests` OK (1 skip fixture).
+- **Hashes definitivos (paquete desde `4e55dc2`):** monolito `4dff6e9dcba52c71d54e585d2ac1b3770210c55e7c754ec438a76681d830e876` (12 073 líneas); app ZIP `947a76c6635f2d24961962204f088a4d93d16a94f5c129569edcf1c32ea430c2` (266 682 bytes); soporte académico `9597dea98e5d28e6f722332d2e972fb115e0cfef9010ab3bc38977272bb74978` (1 056 151 bytes); notebook y bundle sin cambios; `MANIFEST.json` con 60 archivos.
+
 
 
 ## Verificaciones offline de aceptación (8-dic-2026)
@@ -258,7 +266,7 @@ Siguiente acción / responsable:
 - **GUI visual:** se abrió la ventana real con Tk y se capturó a 1040×760. Se corrigió el layout detectado (el campo de consulta empujaba los botones fuera de vista y las filas de acceso/avanzadas se cortaban). Capturas locales `results/qa/gui_window*.png` inspeccionadas; no se versionan por incluir el escritorio. Texto legible, botones visibles, pestañas y scroll del campo presentes.
 - **Notebook visual:** `scripts/audit_notebook_visuals.py` verificó **16 figuras** para **18 familias VIS** sin añadir figuras; solo `VIS02–VIS04` comparten una figura de 4 paneles. `missing_vis=[]`; auditoría en `results/qa/notebook_visual_audit.json` y hoja de contacto local. Se corrigió VIS10 (panel de líneas ilegible) a barra única + tabla de líneas; se preservaron las demás figuras.
 - **Dependencias:** `pip-audit 2.10.1` sobre app/lock/analítico. Analítico: 0 hallazgos. App/lock: `pillow 10.4.0` (69 avisos, dependencia de CAMEL con `pillow<11`; el producto no carga imágenes/PDF) y `diskcache 5.6.3` (pickle de caché local, sin entrada remota ni caché de LLM). No se actualizaron dependencias; riesgo residual con límite en `results/qa/vulnerability_review.md`.
-- **Manifiestos y ZIP:** paquete de 59 archivos, manifest sin auto-hash, hashes verificados tras extraer, sin entradas absolutas/`..`/`.venv`/`.git`/holdout/ledger/caches; escaneo de patrones sin coincidencias. Bundle Colab allowlisted con 34 archivos.
+- **Manifiestos y ZIP:** paquete de 60 archivos, manifest sin auto-hash, hashes verificados tras extraer, sin entradas absolutas/`..`/`.venv`/`.git`/holdout/ledger/caches; escaneo de patrones sin coincidencias. Bundle Colab allowlisted con 34 archivos.
 - **OP01–OP22:** matriz reconciliada en `evidencias/RIESGOS_OP.md`; OP15/OP17 siguen abiertos por Colab/demo viva; OP07/OP14 con controles locales; riesgo de dependencias registrado; no se declara riesgo cero.
 
 ## Instrucciones de aceptación G3 — Google Colab (Alex)
@@ -309,7 +317,7 @@ Registrar resultados por ID de 05, con PASS / FAIL / BLOCKED / PENDING / N/A jus
 | N01–N11, N13–N16 | PASS local | `test_cf05_notebook`; ejecución local y ZIP limpio; 16 figuras/18 VIS auditadas | 3.12.16 | CF-05.1–.8 | Layout HTML completo no renderizado |
 | N17–N18 | PASS local | NB18/VIS17 con 4 pruebas `offline_test` (R15/R16/R18) y contrato de campos; NB26 manifiesto/modos; G2 pending | 3.12.16 | CF-05.4/.7, remediación | No es diálogo vivo |
 | N12 | PENDING | Colab remoto no ejecutado | — | — | Alex ejecuta con GUIA_COLAB |
-| D01–D05 | PASS | `test_cf06_distribution`; instalación limpia 110 OK (1 skip fixture); manifest 59 archivos; pip-audit con residual documentado | 3.12.16 | CF-06.1–.2 | Pillow/diskcache residual; sin actualizar |
+| D01–D05 | PASS | `test_cf06_distribution`; instalación limpia 110 OK (1 skip fixture); manifest 60 archivos; pip-audit con residual documentado | 3.12.16 | CF-06.1–.2 | Pillow/diskcache residual; sin actualizar |
 | D06 | PASS candidato | Ciclo de cierre sin declarar aceptación | — | CF-08.1 | G2/G3 pendientes |
 | O01–O10, O12–O14 | PASS offline | `test_cf03_operation`, `test_cf03_transport`, `test_cf03_local`, notebook NB21/NB23 | 3.12.16 | CF-03.4–.6, CF-05 | Preflight real y cuota los verifica Alex |
 | O11 | BLOCKED | Sin autorización de corrida viva; 0 llamadas | — | CF-07.1 | Alex autoriza/clave |
@@ -331,7 +339,7 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 | Gate | Estado | Evidencia | Acción humana pendiente |
 |---|---|---|---|
 | G0 identidad | PASS con limitaciones | Inventario 08; `foco.py check` OK; corpus y `build_report` coinciden con HEAD; 132/132 tests | Ninguna |
-| G1 offline | PASS con limitación | Modular 291/291 (1 skip DPAPI no aplicable); monolito 241/241; paquete 110/110 (1 skip fixture); GUI funcional+visual local; 0 HTTP en modo local | G2 vivo (Alex) |
+| G1 offline | PASS con limitación | Modular 300/300 (1 skip DPAPI no aplicable); monolito 250/250; paquete 110/110 (1 skip fixture); GUI funcional+visual local; 0 HTTP en modo local | G2 vivo (Alex) |
 | G2 demo real GUI | BLOCKED | Sin autorización/clave; 0 llamadas | Alex autoriza e introduce clave en GUI |
 | G3 notebook local | PASS | Notebook ejecutado localmente (0 errores) y desde ZIP limpio; 16 figuras/18 VIS auditadas | Layout HTML completo no renderizado |
 | G3 Colab remoto | PENDING | Notebook y bundle listos | Alex ejecuta con GUIA_COLAB y devuelve evidencia |
@@ -340,20 +348,20 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 ## Rutas finales
 
 - Launcher real: `PC4\delivery\v16\ThesisAgentAI\Iniciar_ThesisAgent.bat`
-- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (11 756 líneas; SHA-256 `07f5271c…`, construido desde `89731a7`)
-- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `fc8351bb…`, 263 103 bytes)
+- main.py y directorio del producto: `PC4\delivery\v16\ThesisAgentAI\main.py` (12 073 líneas; SHA-256 `4dff6e9d…`, construido desde `4e55dc2`)
+- Paquete técnico ZIP y hash: `PC4\delivery\v16\ThesisAgentAI_v16.zip` (SHA-256 `947a76c6…`, 266 682 bytes)
 - Notebook .ipynb: `notebooks/ThesisAgent_Analitica_CRISP_MLQ.ipynb` (SHA-256 `de090bc2…`) y copia en `PC4\delivery\v16\academic-support\`
 - Bundle Colab ZIP y hash: `ThesisAgent_Colab.zip` (SHA-256 `13dfd6da…`, 607 228 bytes)
 - Guía Colab: `PC4\delivery\v16\academic-support\GUIA_COLAB.md`
 - Informe de pruebas de release: `evidencias/integration_manifest.json`, `evidencias/build_report.json`, `evidencias/RIESGOS_OP.md`
 - README: `PC4\delivery\v16\ThesisAgentAI\README.md`
-- Manifiesto: `PC4\delivery\v16\ThesisAgentAI\MANIFEST.json` (59 archivos, sin auto-hash)
+- Manifiesto: `PC4\delivery\v16\ThesisAgentAI\MANIFEST.json` (60 archivos, sin auto-hash)
 
 ## Evidencia de V03 y pendientes científicos
 
 Conservar agregados originales sin modificar. No hay juicios humanos V03 documentados en c20c443; si se dispone de otros autorizados, verificar procedencia y exposición real antes de incluir. No crear puntuaciones de consenso ni acceder a holdout. Verificación en segunda máquina y formalidades históricas E01/E04: registrar si se cumplen con evidencia real. Paper/presentación fuera de alcance.
 
-**Declaración de cierre:** CANDIDATO VERIFICABLE. El producto local (GUI/CLI), la distribución monolítica reproducible, la analítica y el notebook Colab están implementados y verificados offline (291 pruebas modulares, 241 monolíticas, 110 del paquete (1 skip fixture), notebook local y desde ZIP limpio, 14 capturas reales de la UI ejecutada). **No** se declara envío al docente, aprobación de tesis, superioridad multiagente ni cuota garantizada. Quedan pendientes: G2 (conversación viva con autorización de Alex), G3 Colab remoto, revisión visual manual, auditoría de CVEs y evaluación humana independiente. El PR queda para revisión y no debe fusionarse sin autorización.
+**Declaración de cierre:** CANDIDATO VERIFICABLE. El producto local (GUI/CLI), la distribución monolítica reproducible, la analítica y el notebook Colab están implementados y verificados offline (300 pruebas modulares, 250 monolíticas, 110 del paquete (1 skip fixture), notebook local y desde ZIP limpio, 14 capturas reales de la UI ejecutada). **No** se declara envío al docente, aprobación de tesis, superioridad multiagente ni cuota garantizada. Quedan pendientes: G2 (conversación viva con autorización de Alex), G3 Colab remoto, revisión visual manual, auditoría de CVEs y evaluación humana independiente. El PR queda para revisión y no debe fusionarse sin autorización.
 
 ## Control de revisión v1.2 e integración
 

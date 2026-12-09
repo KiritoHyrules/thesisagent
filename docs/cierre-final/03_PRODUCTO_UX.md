@@ -180,3 +180,10 @@ El run real `b8a2418b803e42a4a619f9881d0d5d4e` (PARTIAL/REVISE) se conserva como
 - **Propuesta:** secciones visuales para pregunta, objetivo, metodología y datos; alternativas con razón, supuestos y limitaciones; cronograma como tabla; referencias resueltas; scores con 3 decimales y JSON intacto.
 - **Informe/validación:** Markdown renderizado sin sintaxis innecesaria; validación en español con severidad, problema y acción, separando validación determinista de auditoría semántica. Los resultados PARTIAL/REVISE explican cómo continuar y habilitan «Reintentar» solo con nuevas precisiones.
 - **Evidencia visual:** 20 capturas en `results/qa/ui/` (incluye seis del run real como fixture declarado). Regresión: 291 modulares, 241 monolito, 110 paquete (1 skip de fixture no empaquetado).
+
+## 12. Cierre definitivo de aceptación v1.8 (run a2b015b9)
+
+- **IDs tipados:** los `document_id` (D…) y los `line_id` (L…) son espacios de nombres distintos. Un ID de línea nunca cuenta como referencia bibliográfica: se mueve a `research_line_ids`, se muestra como contexto y no dispara `REF_UNKNOWN`; una propuesta sin `document_id` válidos sigue bloqueada. El control K verifica ambos espacios con alcance explícito y no valida contenido ni pertinencia.
+- **Hallazgos semánticos pendientes:** si S2 no concluye o no existe auditoría semántica final, los hallazgos semánticos iniciales se conservan como `pending`/`resolution=pending` y se agrega `SEMANTIC_REVIEW_PENDING`. No se interpreta su ausencia como resolución; el estado permanece REVISE/PARTIAL.
+- **Evidencia visual:** capturas del run v1.8 en `results/qa/ui/` (resumen, propuesta, evidencia, validación con pendientes e informe), además de las del run v1.7.
+- **Regresión:** 300 modulares, 250 monolito, 110 paquete (1 skip fixture).
