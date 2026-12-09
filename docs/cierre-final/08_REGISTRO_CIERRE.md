@@ -6,15 +6,15 @@
 
 ## RESUME — actualizar en cada microtarea (máximo 15 líneas)
 
-- Tarjeta activa / microtarea: cierre definitivo de aceptación v1.8; G4 pendiente
+- Tarjeta activa / microtarea: cierre técnico v1.8; G4 aceptado como prototipo académico; integración PR #32 autorizada
 - Última microtarea verificada: IDs documentales vs líneas, control K con alcance explícito y hallazgos semánticos pendientes cuando S2 no concluye; fixtures v1.7/v1.8
 - HEAD de trabajo: rama `feat/final-product`; checkpoint `4e55dc2` (push y PR #32)
-- Contrato / IDs aplicables: G2/O11 favorable funcional, G3/N12/O13 reconciliado, G4/O14 pendiente, U/O de 05
+- Contrato / IDs aplicables: G2/O11 favorable funcional, G3/N12/O13 reconciliado, G4/O14 aceptado con limitaciones, U/O de 05
 - Último comando y resultado real: modular `Ran 300 tests` OK (1 skip DPAPI); monolito `250 ran, 0 failures, 0 errors, 2 skipped`; paquete `Ran 110 tests` OK (1 skip fixture); 26 capturas en `results/qa/ui/`
 - Evidencia sanitizada (ruta y versión): `results/qa/ui/*.png`, `tests/fixtures/g2_run_v17/`, `tests/fixtures/g2_run_v18/`
-- Siguiente acción exacta: publicar el informe final de aceptación en PR #32; G4 requiere decisión de Alex; no fusionar
-- Bloqueo / acción humana / trabajo independiente habilitado: G4/decisión de release; G2 favorable; G3 reconciliado
-- G0/G1/G2/G3/G4: G0 PASS; G1 PASS offline; G2 favorable como demo funcional (PARTIAL/REVISE); G3 local PASS y Colab reconciliado; G4 candidato con pendientes
+- Siguiente acción exacta: fusionar PR #32 conservando el historial y verificar `main`; no desarrollar más
+- Bloqueo / acción humana / trabajo independiente habilitado: ninguno para integrar; entrega y sustentación quedan en manos de Alex
+- G0/G1/G2/G3/G4: G0 PASS; G1 PASS offline; G2 favorable como demo funcional (PARTIAL/REVISE); G3 local PASS y Colab reconciliado; G4 ACEPTADO como prototipo académico con limitaciones
 
 Los estados de 01 son de tarjetas; el puntero no añade un tablero. Cambiar solo lo demostrado. Al reanudar verificar HEAD/diff y el último artefacto; no repetir inventario ni suites ya válidas si no hubo cambios relevantes.
 
@@ -209,11 +209,11 @@ Siguiente acción / responsable:
 - **Acción de Alex:** subir notebook y bundle a Colab, runtime CPU, Ejecutar todo, registrar fecha/resultado/versiones y `PENDIENTE_COLAB` solo si falla. No requiere Gemini ni holdout.
 - **Limitación:** la ejecución local y desde ZIP limpio no acredita Colab.
 
-### CF-08.1 — G4: cierre sin falsas declaraciones (Done, candidato)
-- **Estado:** G4 CANDIDATO. 2026-12-08. No se declara entrega aceptada ni envío al docente.
+### CF-08.1 - G4: cierre sin falsas declaraciones (Done, aceptado con limitaciones)
+- **Estado:** G4 ACEPTADO como prototipo académico verificable. 2026-12-08. No se declara aprobación de tesis ni envío al docente.
 - **Paquete:** `PC4/delivery/v16/` con app ZIP, soporte académico, manifest, integration manifest, OP01–22 y guía. Hashes en CF-06.
-- **Gates:** G0 PASS; G1 offline PASS; G2 BLOCKED (Alex); G3 local PASS / Colab PENDING; G4 candidato con pendientes explícitos.
-- **Declaración:** el producto local, la distribución monolítica y el notebook analítico están implementados y verificados offline. La conversación viva y Colab remoto no se ejecutaron; la revisión visual manual está pendiente. No se afirma aprobación de tesis, superioridad multiagente ni disponibilidad de cuota.
+- **Gates:** G0 PASS; G1 offline PASS; G2 favorable (PARTIAL/REVISE); G3 local PASS y Colab reconciliado; G4 ACEPTADO como prototipo con limitaciones explícitas.
+- **Declaración:** el producto local, la distribución monolítica y el notebook analítico están implementados y verificados offline. G2 se ejecutó en v1.7 y v1.8 con resultado PARTIAL/REVISE (no SUCCESS); G3 Colab se conserva reconciliado sin re-ejecución. La revisión humana independiente y la auditoría de CVEs permanecen como límites. No se afirma aprobación de tesis, superioridad multiagente ni disponibilidad de cuota.
 - **PR:** #32 `https://github.com/KiritoHyrules/thesisagent/pull/32` (abierto, no fusionado, 69 archivos).
 - **Siguiente acción:** revisión de Alex, G2/G3 y decisión de release.
 
@@ -250,6 +250,15 @@ Siguiente acción / responsable:
 - **Evidencia visual:** 20 capturas en `results/qa/ui/` (seis del run real como fixture declarado).
 - **Regresión v1.8:** modular `Ran 291 tests` OK (1 skip); monolito `241 ran, 0 failures, 0 errors, 2 skipped`; paquete `Ran 110 tests` OK (1 skip fixture).
 - **Hashes v1.8-rc (histórico, sustituidos por el cierre definitivo):** monolito `07f5271c796201ef180428d3bf9beabcba69e8f59dfabdfa305eb907ecf42ca1` (11 756 líneas); app ZIP `fc8351bbc233ed8d8be349cca410aac020b413a0b4e1876e71a128c15c5d4cf4` (263 103 bytes); soporte académico `f0e5150b11668768be805b86e688b8b139e59260f0067018a6484ef251c9d226` (1 056 152 bytes); notebook y bundle sin cambios; `MANIFEST.json` con 59 archivos.
+### G4 — Aceptación formal del prototipo académico (8-dic-2026)
+
+- **Estado:** ACEPTADO como prototipo académico verificable e integrable; no es aprobación de tesis ni certificación científica.
+- **Candidato:** código fuente final `4e55dc2`; monolito `4dff6e9dcba52c71d54e585d2ac1b3770210c55e7c754ec438a76681d830e876` (12 073 líneas); app ZIP `947a76c6635f2d24961962204f088a4d93d16a94f5c129569edcf1c32ea430c2` (266 682 B); manifiesto con 60 archivos.
+- **Evidencia:** G2 v1.7 `b8a2418b…` (PARTIAL/REVISE); G2 v1.8 `a2b015b9…` (PARTIAL/REVISE, `call_limit`); G3 local y Colab reconciliados sin re-ejecución; 300/250/110 pruebas; 26 capturas reales.
+- **Limitaciones explícitas:** ejecuciones vivas PARTIAL/REVISE; 0/5 documentos con resumen en los runs preservados; en `a2b015b9` la auditoría semántica final no existe y sus hallazgos iniciales quedan pendientes; el control K valida IDs, no contenido ni pertinencia; no hay evaluación humana V03 ni acceso a holdout; no se declara superioridad multiagente ni cuota garantizada.
+- **Trazabilidad:** snapshot experimental `30a0c915c80aba1d8f6b3fb1b07655c5a4215e7b` (árbol `32770c29…`), código fuente final `4e55dc2` y distribución monolítica `4dff6e9d…` son identidades distintas. Las mejoras de admisión, UI y grounding v1.7/v1.8 no se atribuyen a los resultados experimentales históricos de V03.
+- **Autorización:** Alex autorizó el cierre técnico, la formalización de G4 y la integración del PR #32. No se autoriza todavía un envío al docente; la entrega y sustentación quedan en su decisión.
+
 ### Cierre definitivo de aceptación v1.8 (run a2b015b9, 8-dic-2026)
 - **Run real preservado:** `a2b015b9eb404e5f9d1236cae2a74165` (PARTIAL/REVISE, `call_limit`) copiado sin modificar a `tests/fixtures/g2_run_v18/`; no se repite ni se presenta como SUCCESS.
 - **IDs:** `src/identifiers.py` separa `document_id` y `line_id`; `REF_UNKNOWN` queda reservado a documentos inexistentes, `LINE_ID_AS_REFERENCE`/`LINE_ID_UNKNOWN` explican las líneas; una propuesta sin documentos válidos sigue bloqueada. Control K verifica ambos espacios (`scope=document_and_research_line_ids`).
@@ -318,7 +327,7 @@ Registrar resultados por ID de 05, con PASS / FAIL / BLOCKED / PENDING / N/A jus
 | N17–N18 | PASS local | NB18/VIS17 con 4 pruebas `offline_test` (R15/R16/R18) y contrato de campos; NB26 manifiesto/modos; G2 pending | 3.12.16 | CF-05.4/.7, remediación | No es diálogo vivo |
 | N12 | PENDING | Colab remoto no ejecutado | — | — | Alex ejecuta con GUIA_COLAB |
 | D01–D05 | PASS | `test_cf06_distribution`; instalación limpia 110 OK (1 skip fixture); manifest 60 archivos; pip-audit con residual documentado | 3.12.16 | CF-06.1–.2 | Pillow/diskcache residual; sin actualizar |
-| D06 | PASS candidato | Ciclo de cierre sin declarar aceptación | — | CF-08.1 | G2/G3 pendientes |
+| D06 | PASS | Ciclo de cierre con G4 aceptado como prototipo; limitaciones explícitas | - | CF-08.1 | Entrega/sustentación de Alex |
 | O01–O10, O12–O14 | PASS offline | `test_cf03_operation`, `test_cf03_transport`, `test_cf03_local`, notebook NB21/NB23 | 3.12.16 | CF-03.4–.6, CF-05 | Preflight real y cuota los verifica Alex |
 | O11 | BLOCKED | Sin autorización de corrida viva; 0 llamadas | — | CF-07.1 | Alex autoriza/clave |
 
@@ -343,7 +352,7 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 | G2 demo real GUI | BLOCKED | Sin autorización/clave; 0 llamadas | Alex autoriza e introduce clave en GUI |
 | G3 notebook local | PASS | Notebook ejecutado localmente (0 errores) y desde ZIP limpio; 16 figuras/18 VIS auditadas | Layout HTML completo no renderizado |
 | G3 Colab remoto | PENDING | Notebook y bundle listos | Alex ejecuta con GUIA_COLAB y devuelve evidencia |
-| G4 paquete | CANDIDATO | Paquete y ZIP con manifest, escaneo y riesgos | Alex valida recepción y gates pendientes |
+| G4 paquete | ACEPTADO (prototipo) | Paquete, ZIP, manifest, escaneo y riesgos; candidato 4e55dc2 | Entrega/sustentación de Alex; límites científicos explícitos |
 
 ## Rutas finales
 
@@ -361,7 +370,7 @@ Si v1.0 ya se incorporó al repositorio, preservar sus evidencias y reconciliar 
 
 Conservar agregados originales sin modificar. No hay juicios humanos V03 documentados en c20c443; si se dispone de otros autorizados, verificar procedencia y exposición real antes de incluir. No crear puntuaciones de consenso ni acceder a holdout. Verificación en segunda máquina y formalidades históricas E01/E04: registrar si se cumplen con evidencia real. Paper/presentación fuera de alcance.
 
-**Declaración de cierre:** CANDIDATO VERIFICABLE. El producto local (GUI/CLI), la distribución monolítica reproducible, la analítica y el notebook Colab están implementados y verificados offline (300 pruebas modulares, 250 monolíticas, 110 del paquete (1 skip fixture), notebook local y desde ZIP limpio, 14 capturas reales de la UI ejecutada). **No** se declara envío al docente, aprobación de tesis, superioridad multiagente ni cuota garantizada. Quedan pendientes: G2 (conversación viva con autorización de Alex), G3 Colab remoto, revisión visual manual, auditoría de CVEs y evaluación humana independiente. El PR queda para revisión y no debe fusionarse sin autorización.
+**Declaración de cierre:** G4 ACEPTADO como prototipo académico verificable. El producto local (GUI/CLI), la distribución monolítica reproducible, la analítica y el notebook Colab están implementados y verificados offline (300 pruebas modulares, 250 monolíticas, 110 del paquete con 1 skip de fixture, notebook local y desde ZIP limpio, 26 capturas reales de la UI ejecutada). **No** se declara aprobación de tesis, superioridad multiagente, cuota garantizada ni envío al docente. Las ejecuciones vivas G2 son PARTIAL/REVISE: 0/5 documentos con resumen en los runs preservados y, en `a2b015b9`, S2 no concluyó y sus hallazgos semánticos quedan pendientes. G3 Colab se conserva reconciliado sin re-ejecución. Persisten la revisión humana independiente y la auditoría de CVEs como límites científicos.
 
 ## Control de revisión v1.2 e integración
 

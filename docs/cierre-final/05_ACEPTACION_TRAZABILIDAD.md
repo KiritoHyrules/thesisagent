@@ -143,7 +143,7 @@ esults/qa/ui/ (inicio, configuración, procesamiento, antecedentes local, gráfi
 - **Seguridad de clave:** prueba real de ida y vuelta DPAPI (no omitida) y reapertura con clave protegida; la clave nunca se escribe en texto plano.
 - **Analítica:** las barras y la cobertura se calculan desde el EvidencePack del run visible y se rotulan como similitud TF-IDF, no probabilidad ni calidad; la actividad usa eventos reales del pipeline.
 - **G3 reconciliado:** notebook de090bc2… y bundle 13dfd6da… sin cambios; los módulos analíticos del bundle son byte-idénticos al repo y solo difieren transporte/admisión y un observador de traza aditivo. La corrida Colab (26 celdas, 16 figuras, 4/4 pruebas) se conserva sin repetirla.
-- **Límite:** G2 vivo, G3 Colab remoto reconciliado y la revisión visual humana final siguen pendientes; G4 no se declara aceptado.
+- **Límite:** G2 vivo, G3 Colab remoto reconciliado y la revisión visual humana final siguen pendientes; G4 quedó pendiente en esa revisión (formalizado después; ver sección G4).
 
 ## Evidencia del cierre G2 v1.8 (8-dic-2026)
 
@@ -152,11 +152,17 @@ esults/qa/ui/ (inicio, configuración, procesamiento, antecedentes local, gráfi
 - **Evidencia:** 0/5 documentos con resumen se comunica como advertencia determinista y limitación; no se atribuyen métodos ni conclusiones a contenido no inspeccionado.
 - **Grounding:** los hallazgos iniciales (incluido `DATA_AVAILABILITY_RISK`) se transfieren a S2 con sus acciones; el estado sigue REVISE/PARTIAL.
 - **UI:** resumen propuesta/viabilidad/riesgos/acciones, telemetría en Actividad, propuesta por secciones, alternativas, cronograma y referencias en tablas, informe legible y validación en español.
-- **Límite:** G2 favorable como demostración funcional de v1.7; G4 no aceptado; sin merge.
+- **Límite:** G2 favorable como demostración funcional de v1.7; G4 quedó pendiente en esa revisión (formalizado después); sin merge en esa etapa.
 
 ## Cierre definitivo v1.8 — run a2b015b9
 
 - **Run auditado:** `a2b015b9eb404e5f9d1236cae2a74165` (PARTIAL/REVISE, 42.672 s, 6 intentos, 27 829 tokens, 4 turnos, 14 eventos, `call_limit`). Se conserva sin modificar como fixture `tests/fixtures/g2_run_v18/`.
 - **IDs:** un `L...` en `reference_ids` ya no se reporta como `REF_UNKNOWN`; se clasifica como línea (`LINE_ID_AS_REFERENCE`), se muestra aparte y no sustituye una referencia. Un `D...` desconocido sigue siendo CRITICAL. El control K verifica documentos y líneas con alcance explícito.
 - **S2:** al no concluir, los hallazgos semánticos iniciales se conservan como pendientes (`SEMANTIC_REVIEW_PENDING`), con estado REVISE; no se declaran resueltos.
-- **Límite:** G2 favorable como demostración funcional; G4 no aceptado; sin merge.
+- **Límite:** G2 favorable como demostración funcional; G4 quedó pendiente en esa revisión (formalizado después); sin merge en esa etapa.
+
+## G4 — Aceptación formal del prototipo (8-dic-2026)
+
+G4 queda **ACEPTADO como prototipo académico verificable**, con límites científicos explícitos: G2 se conserva PARTIAL/REVISE en los runs `b8a2418b…` y `a2b015b9…`; el segundo no concluyó S2 y mantiene hallazgos semánticos pendientes; la evidencia recuperada no tiene resumen inspeccionable; el control K valida IDs, no contenido ni pertinencia. No se declara aprobación de tesis, superioridad multiagente, cuota garantizada ni envío al docente.
+
+La trazabilidad distingue snapshot experimental (`30a0c91…`), código fuente final (`4e55dc2`) y distribución monolítica (`4dff6e9d…`); las mejoras posteriores no se atribuyen a V03. La integración del PR #32 fue autorizada por Alex.
