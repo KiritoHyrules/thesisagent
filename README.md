@@ -41,3 +41,18 @@ Cada persona escribe tests y evidencia de sus tarjetas. Cambios compartidos por 
 ## Ejecución final prevista (NO disponible aún)
 
 `python main.py --query "Quiero investigar IA aplicada al tráfico"` desde entorno virtual, tras M02. Los módulos contienen firmas sin implementar; los CSV son plantillas. No simular éxito. [Demo local](docs/DEMO_LOCAL.md) se completa en E01. `results/` almacena evidencias verificadas; `evaluation/` contiene casos dev y rúbrica, holdout reservado hasta freeze. Paper y presentación se guardan en `deliverables/`, los tres aportan desde sus tarjetas. El coordinador confirma formato de entrega docente si exige un único main.py; la modularidad facilita trabajo paralelo sin duplicar implementación. No se promete aprobación de tesis ni viabilidad de datos no confirmados.
+
+## Uso del producto (cierre v1.6)
+
+La aplicación abre en **modo local** sin red ni clave: recupera antecedentes reales del corpus y deja la generación deshabilitada. La ejecución viva exige una configuración explícita de sesión Free Tier y consume el cupo local compartido entre CLI y GUI.
+
+```powershell
+# Modo local (sin red, sin clave): evidencia y estado real
+.\.venv\Scripts\python.exe main.py --query "Quiero investigar IA aplicada al tráfico" --months 4 --budget 0
+
+# Ejecución viva (la clave va SOLO en la variable de entorno LLM_API_KEY; confirma una vez)
+.\.venv\Scripts\python.exe main.py --query "Tu consulta" --months 4 --budget 0 `
+  --live --free-tier-confirmed --consent
+```
+
+Cada ejecución crea `results/runs/<run_id>/` con `run.json`, `report.md` y la traza; el ledger local de intentos vive en `%LOCALAPPDATA%\ThesisAgentAI\` y nunca guarda la clave ni la consulta. Límites locales gestionados automáticamente: 18 intentos por ejecución y 36 en ventana móvil de 24 h; no se piden RPM, TPM ni margen. El notebook analítico para Google Colab se entrega por separado y no consume Gemini. El profesor del curso evalúa los artefactos; no es usuario ni rol de la aplicación.

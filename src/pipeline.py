@@ -13,6 +13,7 @@ from src.agents import CloseReason
 from src.m01 import audit_proposal, run_dialogue, semantic_audit_diagnostic, specify_task
 from src.m02_evidence import build_evidence
 from src.validation import grounding_hints, merge_llm_review, validate_proposal
+from src.identifiers import split_reference_ids
 
 
 M02_FUNCTIONAL_ROLES = (
@@ -25,14 +26,45 @@ M02_FUNCTIONAL_ROLES = (
 )
 M02_ALL_ROLES = ("user_proxy", *M02_FUNCTIONAL_ROLES)
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
 def _load_project_config():
     try:
-        return json.loads(Path("config/project.json").read_text(encoding="utf-8"))
+        return json.loads((_PROJECT_ROOT / "config" / "project.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, json.JSONDecodeError):
         return {}
 
 
+def _safe_trace_stem(run_id: object) -> str:
+    """Return a filename-safe stem so a request id can never escape the results directory."""
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", str(run_id or "RUN_UNKNOWN")).strip("._-")
+    return (stem or "RUN_UNKNOWN")[:120]
+
+
+def _write_trace_atomically(trace_path: str, events: list[dict]) -> None:
+    """Write every event to a sibling temp file and replace the target in one step."""
+    target = Path(trace_path)
+    tmp = target.with_name(f".{target.name}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            for event in events:
+                handle.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n")
+        tmp.replace(target)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
 _PROJECT = _load_project_config()
+
+
+def _resolve_config_path(value):
+    path = Path(value)
+    return path if path.is_absolute() else _PROJECT_ROOT / path
 
 _DEFAULT_CONFIG = {
     "max_calls": _PROJECT.get("max_calls", 18),
@@ -47,6 +79,7 @@ _DEFAULT_CONFIG = {
     ),
     "corpus_path": _PROJECT.get("corpus_path", "data/documents.csv"),
     "rules_path": _PROJECT.get("rules_path", "data/grounding_rules.json"),
+    "lines_path": _PROJECT.get("lines_path", "data/research_lines.csv"),
     "results_dir": _PROJECT.get("results_dir", "results/runs"),
 }
 
@@ -99,6 +132,7 @@ _PROPOSAL_TOP_KEYS = frozenset(
 )
 
 _DOC_ID_RE = re.compile(r"\bD(?:[0-9]{4,}|[0-9a-fA-F]{8,})\b")
+_LINE_ID_RE = re.compile(r"\bL[0-9a-fA-F]{6,}\b")
 
 
 class _M02Roles:
@@ -107,9 +141,15 @@ class _M02Roles:
     def __init__(self) -> None:
         self.exchanges: list[dict[str, Any]] = []
         self._active: set[str] = set()
+        self._backends: dict[str, str] = {}
         self._counts: dict[str, dict[str, int]] = {
             role: {"sent": 0, "received": 0} for role in M02_ALL_ROLES
         }
+
+    def set_backend(self, role: str, backend: str) -> None:
+        """Record the backend actually exercised for a role in this run."""
+        if role in M02_ALL_ROLES:
+            self._backends[role] = backend
 
     def execute(self, role, handler, *args, **kwargs):
         output = handler(*args, **kwargs)
@@ -148,10 +188,23 @@ class _M02Roles:
             }
         )
 
-    def dispatch_evidence(self, engine: Any, task: dict, *, grounding_hints_list: list[dict] | None = None) -> dict:
+    def dispatch_evidence(
+        self,
+        engine: Any,
+        task: dict,
+        *,
+        research_lines: list[dict] | None = None,
+        grounding_hints_list: list[dict] | None = None,
+    ) -> dict:
         """Execute authorized DataEngine retrieval via user_proxy (code_execution_config=False)."""
-        return self.execute("user_proxy", build_evidence, engine, task,
-                            grounding_hints=grounding_hints_list or ())
+        return self.execute(
+            "user_proxy",
+            build_evidence,
+            engine,
+            task,
+            research_lines=research_lines or (),
+            grounding_hints=grounding_hints_list or (),
+        )
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         out: dict[str, dict[str, Any]] = {}
@@ -160,7 +213,7 @@ class _M02Roles:
             out[role] = {
                 "role": role,
                 "kind": "proxy" if role == "user_proxy" else "functional",
-                "backend": (
+                "backend": self._backends.get(role) or (
                     "autogen" if role in {"coordinator", "data_analyst"}
                     else "camel" if role in {"task_specifier", "validation"}
                     else "local_protocol"
@@ -183,7 +236,7 @@ def run_m01(request: dict, evidence: dict, *, config: dict, client, min_pairs: i
 def _load_rules(path):
     if not path:
         return []
-    p = Path(path)
+    p = _resolve_config_path(path)
     if not p.exists():
         return []
     try:
@@ -192,14 +245,45 @@ def _load_rules(path):
         return []
 
 
+def _load_research_lines(path):
+    """Load the preliminary FIIS inventory without inventing entries when unavailable."""
+    if not path:
+        return [], None
+    try:
+        from src.research_lines import load_research_inventory
+
+        return load_research_inventory(_resolve_config_path(path)), None
+    except Exception as exc:  # noqa: BLE001
+        reason = getattr(exc, "reason", type(exc).__name__)
+        return [], str(reason)
+
+
 def _get_engine(config: dict):
     injected = config.get("data_engine")
     if injected is not None:
         return injected
     from src.data_engine import DataEngine
 
-    corpus_path = config.get("corpus_path", "data/documents.csv")
-    return DataEngine(corpus_path)
+    corpus_path = _resolve_config_path(config.get("corpus_path", "data/documents.csv"))
+    return DataEngine(str(corpus_path))
+
+
+def _corrective_brief(findings) -> str:
+    """Deterministic, human-readable transfer of every finding (code + action)."""
+    lines = []
+    for finding in findings or []:
+        if not isinstance(finding, dict):
+            continue
+        lines.append(
+            "- [{severity}] {code} ({field}): {message} Acción: {action}".format(
+                severity=finding.get("severity") or "INFO",
+                code=finding.get("code") or "UNKNOWN",
+                field=finding.get("field") or "general",
+                message=(finding.get("message") or "").strip(),
+                action=(finding.get("action") or "").strip() or "sin acción declarada",
+            )
+        )
+    return "\n".join(lines)
 
 
 def _dialogue_succeeded(session, diagnostic) -> bool:
@@ -219,6 +303,61 @@ def _needs_correction(validation: dict) -> bool:
         return True
     findings = validation.get("findings") or []
     return any(isinstance(f, dict) and f.get("severity") == "CRITICAL" for f in findings)
+
+
+def _semantic_pending_findings(initial: dict, final: dict) -> list[dict]:
+    """Preserve initial semantic findings when S2 or its final audit did not conclude."""
+    initial_findings = [
+        f for f in (initial.get("findings") or [])
+        if isinstance(f, dict) and f.get("source") == "semantic"
+    ]
+    final_findings = [f for f in (final.get("findings") or []) if isinstance(f, dict)]
+    final_keys = {(f.get("code"), f.get("field")) for f in final_findings}
+    pending: list[dict] = []
+    for finding in initial_findings:
+        if (finding.get("code"), finding.get("field")) in final_keys:
+            continue
+        item = dict(finding)
+        item["pending"] = True
+        item["resolution"] = "pending"
+        pending.append(item)
+    if pending:
+        pending.append(
+            {
+                "code": "SEMANTIC_REVIEW_PENDING",
+                "severity": "WARNING",
+                "field": "validation",
+                "message": (
+                    "La sesión correctiva S2 no concluyó o no produjo una auditoría semántica final; "
+                    "los hallazgos semánticos iniciales quedan pendientes de verificación, no resueltos."
+                ),
+                "reference_ids": [],
+                "rule_ids": [],
+                "action": (
+                    "Revisar y resolver cada hallazgo pendiente en una nueva ejecución autorizada; "
+                    "no interpretar su ausencia como resolución."
+                ),
+                "source": "deterministic",
+                "pending": True,
+                "resolution": "pending",
+            }
+        )
+    return pending
+
+
+def _status_from_findings(findings: list[dict], checks: dict) -> str:
+    if checks.get("evidence_non_empty") is False or any(
+        isinstance(f, dict) and f.get("code") == "EMPTY_EVIDENCE" for f in findings
+    ):
+        return "INSUFFICIENT"
+    if any(
+        isinstance(f, dict)
+        and (f.get("severity") == "CRITICAL" or f.get("pending") is True
+             or f.get("code") == "SEMANTIC_REVIEW_PENDING")
+        for f in findings
+    ):
+        return "REVISE"
+    return "PASS"
 
 
 def _format_camel_turns(turn_records, history, default_session_id: str) -> list[dict]:
@@ -320,11 +459,13 @@ def _sanitize_alternatives(raw_alternatives: Any) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for item in raw_alternatives:
         if isinstance(item, dict):
+            doc_refs, line_refs = split_reference_ids(_coerce_str_list(item.get("reference_ids")))
             out.append(
                 {
                     "title": item.get("title"),
                     "rationale": item.get("rationale"),
-                    "reference_ids": _coerce_str_list(item.get("reference_ids")),
+                    "reference_ids": doc_refs,
+                    "research_line_ids": line_refs,
                 }
             )
     return out
@@ -431,6 +572,7 @@ def _extract_labeled_sections_proposal(analyst_bodies: list[str]) -> tuple[dict[
     plan_items = [] if no_schedule else _parse_plan_from_text(extracted_raw.get("plan", ""))
     ref_source = extracted_raw.get("reference_ids", "")
     ref_ids = sorted(set(_DOC_ID_RE.findall(ref_source))) if ref_source else sorted(set(_DOC_ID_RE.findall(combined)))
+    line_ids = sorted(set(_LINE_ID_RE.findall(ref_source if ref_source else combined)))
 
     selected = {
         "title": extracted_raw.get("title"),
@@ -441,6 +583,7 @@ def _extract_labeled_sections_proposal(analyst_bodies: list[str]) -> tuple[dict[
         "evaluation_metrics": _coerce_str_list(extracted_raw.get("evaluation_metrics")),
         "plan": plan_items,
         "reference_ids": ref_ids,
+        "research_line_ids": line_ids,
         "limitations": _coerce_str_list(extracted_raw.get("limitations")),
         "assumptions": _coerce_str_list(extracted_raw.get("assumptions")),
     }
@@ -508,6 +651,7 @@ def _extract_json_proposal(analyst_bodies: list[str]) -> tuple[dict[str, Any] | 
             plan_list = list(raw_plan) if isinstance(raw_plan, list) else []
             raw_refs = raw_sel.get("reference_ids")
             refs_list = _coerce_str_list(raw_refs) if isinstance(raw_refs, (list, str)) else []
+            doc_refs, line_refs = split_reference_ids(refs_list)
             sel_limitations = _coerce_str_list(raw_sel.get("limitations")) or top_limitations
             sel_assumptions = _coerce_str_list(raw_sel.get("assumptions"))
 
@@ -519,7 +663,8 @@ def _extract_json_proposal(analyst_bodies: list[str]) -> tuple[dict[str, Any] | 
                 "data_requirements": raw_sel.get("data_requirements"),
                 "evaluation_metrics": metrics_list,
                 "plan": plan_list,
-                "reference_ids": refs_list,
+                "reference_ids": doc_refs,
+                "research_line_ids": line_refs,
                 "limitations": sel_limitations,
                 "assumptions": sel_assumptions,
             }
@@ -635,20 +780,43 @@ def _validate_extracted_draft(
 
 
 def _verify_final_report_integrity(report: str, draft: dict, evidence: dict) -> dict[str, Any]:
-    """Final Python control K: ensure Report Generator introduced no unauthorized citations."""
+    """Final Python control K: ensure Report Generator introduced no unauthorized citations.
+
+    A failure of the primary verifier is reported as ``integrity_unavailable`` and never
+    becomes a permissive PASS: only an explicit check can approve the document.
+    """
     try:
         from src.evaluation import verify_report_integrity
 
-        return verify_report_integrity(report, draft, evidence)
-    except Exception:  # noqa: BLE001
-        evidence_ids = {
-            d["document_id"].strip()
-            for d in ((evidence or {}).get("documents") or [])
-            if isinstance(d, dict) and isinstance(d.get("document_id"), str) and d["document_id"].strip()
+        result = verify_report_integrity(report, draft, evidence)
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "valid": False,
+            "status": "integrity_unavailable",
+            "error_type": type(exc).__name__,
+            "cited_ids": [],
+            "unauthorized_ids": [],
         }
-        cited = sorted(set(_DOC_ID_RE.findall(report or "")))
-        unauthorized = [doc_id for doc_id in cited if doc_id not in evidence_ids]
-        return {"valid": len(unauthorized) == 0, "cited_ids": cited, "unauthorized_ids": unauthorized}
+    valid = bool(result.get("valid"))
+    return {**result, "valid": valid, "status": "PASS" if valid else "unauthorized_reference"}
+
+
+def _minimal_report(status: str, close_reason: str, limitations: list[str]) -> str:
+    """Safe report when the generated document cannot be published as validated."""
+    lines = [
+        "# Informe ThesisAgent AI (versión mínima)",
+        "",
+        f"- Estado: {status}",
+        f"- Motivo: {close_reason}",
+        "",
+        "## Dictamen",
+        "- No se publica la propuesta: el control final de integridad no aprobó el documento generado.",
+        "- Se conservan los límites y la evidencia disponibles en el resultado de la ejecución.",
+        "",
+        "## Limitaciones",
+    ]
+    lines.extend(f"- {lim}" for lim in limitations)
+    return "\n".join(lines)
 
 
 def _generate_report(run_result):
@@ -657,16 +825,33 @@ def _generate_report(run_result):
     validation = run_result.get("validation") or {}
     draft = run_result.get("draft") or {}
     selected = (draft.get("selected") or {}) if isinstance(draft, dict) and isinstance(draft.get("selected"), dict) else {}
+    docs = [d for d in (evidence.get("documents") or []) if isinstance(d, dict)]
     docs_by_id = {
         d["document_id"].strip(): d
-        for d in (evidence.get("documents") or [])
-        if isinstance(d, dict) and isinstance(d.get("document_id"), str) and d["document_id"].strip()
+        for d in docs
+        if isinstance(d.get("document_id"), str) and d["document_id"].strip()
     }
-    verified_refs = [
-        ref_id
-        for ref_id in (selected.get("reference_ids") or [])
-        if isinstance(ref_id, str) and ref_id.strip() in docs_by_id
+    content = (evidence.get("statistics") or {}).get("content") or {}
+    total_docs = content.get("documents", len(docs))
+    with_abstract = content.get("with_abstract")
+    if with_abstract is None:
+        with_abstract = sum(
+            1 for d in docs
+            if (isinstance(d.get("abstract"), str) and d["abstract"].strip())
+            or d.get("abstract_available") is True
+        )
+    reference_ids = [
+        ref_id for ref_id in (selected.get("reference_ids") or []) if isinstance(ref_id, str) and ref_id.strip()
     ]
+    doc_refs, line_refs = split_reference_ids(
+        reference_ids + list(selected.get("research_line_ids") or [])
+    )
+    reference_ids = doc_refs
+    research_lines_by_id = {
+        line.get("line_id"): line
+        for line in (evidence.get("research_lines") or [])
+        if isinstance(line, dict) and line.get("line_id")
+    }
 
     lines = [
         "# Informe ThesisAgent AI",
@@ -679,27 +864,116 @@ def _generate_report(run_result):
         "## Tarea",
         f"- Interés: {task.get('research_interest')}",
         f"- Alcance: {task.get('scope')}",
+        f"- Restricciones: meses={((task.get('constraints') or {}).get('months'))}, "
+        f"presupuesto={((task.get('constraints') or {}).get('budget'))}, "
+        f"acceso={((task.get('constraints') or {}).get('data_access'))}",
         "",
         "## Evidencia",
-        f"- Documentos recuperados: {len(evidence.get('documents') or [])}",
+        f"- Documentos recuperados: {total_docs}",
+        f"- Con resumen inspeccionable: {with_abstract} de {total_docs}",
         f"- Versión corpus: {evidence.get('corpus_version')}",
-        "",
     ]
+    if total_docs and with_abstract == 0:
+        lines.append(
+            "- Aviso: ningún documento recuperado tiene resumen disponible; la propuesta se apoya "
+            "en coincidencia léxica de título/palabras clave, no en contenido inspeccionado."
+        )
+    lines.append("")
+
     if selected:
         lines.extend(
             [
                 "## Propuesta seleccionada",
-                f"- Título: {selected.get('title')}",
-                f"- Pregunta: {selected.get('question')}",
-                f"- Objetivo: {selected.get('objective')}",
-                f"- Metodología: {selected.get('methodology')}",
-                f"- Datos requeridos: {selected.get('data_requirements')}",
-                f"- Métricas: {selected.get('evaluation_metrics')}",
-                f"- Cronograma: {selected.get('plan')}",
-                f"- Referencias verificadas: {verified_refs}",
                 "",
+                "### Título",
+                str(selected.get("title") or "—"),
+                "",
+                "### Pregunta",
+                str(selected.get("question") or "—"),
+                "",
+                "### Objetivo",
+                str(selected.get("objective") or "—"),
+                "",
+                "### Metodología",
+                str(selected.get("methodology") or "—"),
+                "",
+                "### Datos requeridos",
+                str(selected.get("data_requirements") or "—"),
+                "",
+                "### Métricas de evaluación",
             ]
         )
+        metrics = selected.get("evaluation_metrics") or []
+        if isinstance(metrics, (list, tuple)):
+            lines.extend(f"- {metric}" for metric in metrics)
+        else:
+            lines.append(f"- {metrics}")
+        lines.extend(["", "### Cronograma"])
+        plan = selected.get("plan")
+        if isinstance(plan, list) and plan:
+            lines.extend(["| Actividad | Inicio (sem) | Fin (sem) |", "|---|---|---|"])
+            for item in plan:
+                if isinstance(item, dict):
+                    lines.append(
+                        f"| {item.get('activity') or '—'} | {item.get('start_week') if item.get('start_week') is not None else '—'} "
+                        f"| {item.get('end_week') if item.get('end_week') is not None else '—'} |"
+                    )
+        else:
+            lines.append("- Sin cronograma declarado.")
+        lines.extend(["", "### Referencias del corpus (sin verificación científica)"])
+        if reference_ids:
+            lines.extend(["| ID | Título | Autores | Año | Enlace | Contenido |", "|---|---|---|---|---|---|"])
+            for ref_id in reference_ids:
+                doc = docs_by_id.get(ref_id)
+                if not doc:
+                    lines.append(f"| {ref_id} | no encontrado en el EvidencePack | — | — | — | — |")
+                    continue
+                has_content = bool(
+                    (isinstance(doc.get("abstract"), str) and doc.get("abstract").strip())
+                    or doc.get("abstract_available") is True
+                )
+                lines.append(
+                    f"| {ref_id} | {doc.get('title') or '—'} | {doc.get('authors') or '—'} | "
+                    f"{doc.get('year') if doc.get('year') is not None else '—'} | {doc.get('url') or '—'} | "
+                    f"{'sí' if has_content else 'no'} |"
+                )
+        else:
+            lines.append("- Sin referencias declaradas.")
+        lines.extend(["", "### Líneas de investigación citadas (contexto, no bibliografía)"])
+        if line_refs:
+            for line_id in line_refs:
+                line = research_lines_by_id.get(line_id) or {}
+                lines.append(f"- {line_id}: {line.get('name') or 'no encontrada en EvidencePack'}")
+        else:
+            lines.append("- Sin líneas citadas.")
+        lines.extend(["", "### Alternativas"])
+        alternatives = draft.get("alternatives") or []
+        if alternatives:
+            for alt in alternatives:
+                if not isinstance(alt, dict):
+                    continue
+                lines.append(f"- {alt.get('title') or 'Alternativa sin título'}")
+                lines.append(f"  - Razón: {alt.get('rationale') or '—'}")
+                lines.append(f"  - Supuestos: {alt.get('assumptions') or 'no declarados'}")
+                lines.append(f"  - Limitaciones: {alt.get('limitations') or 'no declaradas'}")
+        else:
+            lines.append("- Sin alternativas declaradas.")
+        lines.extend(["", "### Supuestos y limitaciones de la propuesta"])
+        assumptions = selected.get("assumptions")
+        if assumptions:
+            if isinstance(assumptions, (list, tuple)):
+                lines.extend(f"- Supuesto: {item}" for item in assumptions)
+            else:
+                lines.append(f"- Supuesto: {assumptions}")
+        proposal_limits = selected.get("limitations")
+        if proposal_limits:
+            if isinstance(proposal_limits, (list, tuple)):
+                lines.extend(f"- Limitación: {item}" for item in proposal_limits)
+            else:
+                lines.append(f"- Limitación: {proposal_limits}")
+        if not assumptions and not proposal_limits:
+            lines.append("- No declarados.")
+        lines.append("")
     else:
         lines.extend(
             [
@@ -709,21 +983,40 @@ def _generate_report(run_result):
             ]
         )
 
-    lines.extend(
-        [
-            "## Validación",
-            f"- Estado: {validation.get('status')}",
-        ]
-    )
+    lines.extend(["## Validación", f"- Estado: {validation.get('status')}"])
     findings = validation.get("findings") or []
     lines.append(f"- Hallazgos: {len(findings)}")
-    for f in findings:
-        if isinstance(f, dict):
-            lines.append(f"  - [{f.get('severity')}] {f.get('code')} ({f.get('field')})")
+    for finding in findings:
+        if not isinstance(finding, dict):
+            continue
+        lines.append(
+            f"- [{finding.get('severity')}] {finding.get('code')} ({finding.get('field')}): "
+            f"{finding.get('message') or '—'}"
+        )
+        if finding.get("pending"):
+            lines.append("  - Pendiente: S2 no concluyó; no se verificó su resolución.")
+        if finding.get("action"):
+            lines.append(f"  - Acción: {finding.get('action')}")
     lines.append("")
+    integrity = run_result.get("integrity") or {}
+    if integrity:
+        lines.extend(["## Control de integridad final", f"- Estado: {integrity.get('status')}"])
+        if integrity.get("unauthorized_ids"):
+            lines.append(f"- Citas documentales no autorizadas detectadas: {integrity.get('unauthorized_ids')}")
+        if integrity.get("unauthorized_line_ids"):
+            lines.append(f"- IDs de línea no autorizados detectados: {integrity.get('unauthorized_line_ids')}")
+        lines.append(
+            "- Alcance del control: IDs documentales y de líneas de investigación; "
+            "no valida contenido, pertinencia ni calidad científica."
+        )
+        if integrity.get("status") == "integrity_unavailable":
+            lines.append("- La verificación principal no pudo completarse; el estado no puede ser SUCCESS.")
+        elif integrity.get("status") != "PASS":
+            lines.append("- El documento generado no fue aprobado; no se publica como propuesta validada.")
+        lines.append("")
     lines.append("## Limitaciones")
-    for lim in (run_result.get("limitations") or []):
-        lines.append(f"- {lim}")
+    for limitation in (run_result.get("limitations") or []):
+        lines.append(f"- {limitation}")
     return "\n".join(lines)
 
 
@@ -746,7 +1039,29 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     run_id = str(config.get("run_id") or request.get("request_id") or "RUN_UNKNOWN")
     engine = _get_engine(config)
     rules = _load_rules(config.get("rules_path"))
+    research_lines, research_lines_error = _load_research_lines(config.get("lines_path"))
     roles = _M02Roles()
+    grounding_state: dict[str, Any] = {"backend": None, "errors": []}
+    grounding_channel = None
+
+    def _grounding(task_dict: dict, findings: list[dict] | None = None) -> list[dict]:
+        """Route grounding through the AutoGen conversable agent; same deterministic rules."""
+        nonlocal grounding_channel
+        findings = list(findings or [])
+        try:
+            if grounding_channel is None:
+                from src.grounding_agent import GroundingChannel
+
+                grounding_channel = GroundingChannel(rules)
+            hints = roles.execute("grounding", grounding_channel.hints, task_dict, findings)
+            grounding_state["backend"] = "autogen"
+            roles.set_backend("grounding", "autogen")
+            return hints
+        except Exception as exc:  # noqa: BLE001
+            grounding_state["errors"].append(type(exc).__name__)
+            grounding_state["backend"] = "local_fallback"
+            roles.set_backend("grounding", "local_protocol")
+            return roles.execute("grounding", grounding_hints, task_dict, findings, rules)
 
     trace_events: list[dict] = []
 
@@ -787,6 +1102,12 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         if extra:
             event.update(extra)
         trace_events.append(event)
+        observer = config.get("trace_observer")
+        if callable(observer):
+            try:
+                observer(dict(event))
+            except Exception:  # noqa: BLE001
+                pass
 
     def _emit_turn_records(records: list[dict], session_id: str) -> None:
         for idx, rec in enumerate(records, 1):
@@ -867,7 +1188,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 status="completed" if task is not None else "FAILED",
             )
             if task is not None:
-                hints = roles.execute("grounding", grounding_hints, task, [], rules)
+                hints = _grounding(task, [])
                 _emit_trace(
                     stage="grounding_preventive",
                     session_id=None,
@@ -878,7 +1199,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     status="completed",
                     extra={"rule_ids": [h.get("rule_id") for h in hints if isinstance(h, dict)]},
                 )
-                evidence = roles.dispatch_evidence(engine, task, grounding_hints_list=hints)
+                evidence = roles.dispatch_evidence(engine, task, research_lines=research_lines, grounding_hints_list=hints)
                 _emit_trace(
                     stage="evidence_retrieval",
                     session_id=None,
@@ -896,7 +1217,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 if not task.get("clarification_questions"):
                     active_session_id = "S1"
                     sessions_executed = 1
-                    init_config = {**config, "max_pairs": min(3, int(config.get("max_pairs", 3)))}
+                    init_config = {**config, "data_engine": engine, "max_pairs": min(3, int(config.get("max_pairs", 3)))}
                     result = run_dialogue(
                         request,
                         task,
@@ -992,8 +1313,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     validation_final: dict = {}
     if task is not None:
         if evidence is None:
-            hints = roles.execute("grounding", grounding_hints, task, [], rules)
-            evidence = roles.dispatch_evidence(engine, task, grounding_hints_list=hints)
+            hints = _grounding(task, [])
+            evidence = roles.dispatch_evidence(engine, task, research_lines=research_lines, grounding_hints_list=hints)
             _emit_trace(
                 stage="evidence_retrieval",
                 session_id=None,
@@ -1067,12 +1388,14 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 active_session_id = "S2"
                 sessions_executed += 1
                 previous_draft = _sanitized_draft_snapshot(draft)
-                corr_hints = roles.execute("grounding", grounding_hints, task, findings, rules)
+                corr_hints = _grounding(task, findings)
+                corr_brief = _corrective_brief(findings)
                 corr_evidence = {
                     **evidence,
                     "grounding_hints": corr_hints,
                     "previous_draft": previous_draft,
                     "previous_findings": list(findings),
+                    "corrective_brief": corr_brief,
                 }
                 evidence["grounding_hints"] = corr_hints
                 _emit_trace(
@@ -1081,15 +1404,22 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     sender="grounding",
                     receiver="coordinator",
                     event_type="grounding.corrective",
-                    summary=f"Corrective grounding: {len(corr_hints)} hint(s) for {len(findings)} finding(s)",
+                    summary=(
+                        f"Corrective grounding: {len(corr_hints)} hint(s); "
+                        f"{len(findings)} finding(s) transferred to S2 with actions"
+                    ),
                     status="completed",
                     extra={
                         "rule_ids": [h.get("rule_id") for h in corr_hints if isinstance(h, dict)],
                         "finding_codes": [f.get("code") for f in findings if isinstance(f, dict)],
+                        "transferred_actions": [
+                            f.get("action") for f in findings if isinstance(f, dict)
+                        ],
+                        "corrective_brief": corr_brief,
                     },
                 )
                 corr_max_pairs = min(1, int(config.get("corrective_max_pairs", 1)))
-                corr_config = {**config, "max_pairs": corr_max_pairs, "min_pairs": 1}
+                corr_config = {**config, "data_engine": engine, "max_pairs": corr_max_pairs, "min_pairs": 1}
                 corr_diagnostic = None
                 try:
                     corr_result = run_dialogue(
@@ -1141,6 +1471,20 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                         status="FAILED",
                     )
                 validation_final = validate_current(draft, dialogue_ok=final_dialogue_ok)
+                if not final_dialogue_ok or any(
+                    isinstance(f, dict) and f.get("code") == "SEMANTIC_AUDIT_UNAVAILABLE"
+                    for f in (validation_final.get("findings") or [])
+                ):
+                    pending = _semantic_pending_findings(validation_initial, validation_final)
+                    if pending:
+                        combined = list(validation_final.get("findings") or []) + pending
+                        validation_final = {
+                            **validation_final,
+                            "findings": combined,
+                            "status": _status_from_findings(
+                                combined, validation_final.get("checks") or {}
+                            ),
+                        }
                 validation = validation_final
             else:
                 validation_final = validation_initial
@@ -1159,7 +1503,7 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                 extra={"findings": validation_final.get("findings", [])},
             )
     else:
-        evidence = roles.dispatch_evidence(engine, {"retrieval_query": request.get("query", "")})
+        evidence = roles.dispatch_evidence(engine, {"retrieval_query": request.get("query", "")}, research_lines=research_lines)
         _emit_trace(
             stage="evidence_retrieval",
             session_id=None,
@@ -1250,6 +1594,20 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
             )
     if validation.get("status") not in (None, "PASS"):
         limitations.append(f"Validación: {validation.get('status')}")
+    content_stats = (evidence.get("statistics") or {}).get("content") or {}
+    if isinstance(content_stats.get("documents"), int) and content_stats["documents"]:
+        total = content_stats["documents"]
+        with_abstract = content_stats.get("with_abstract")
+        if with_abstract == 0:
+            limitations.append(
+                f"Evidencia: 0 de {total} documentos recuperados tienen resumen; no se inspeccionó "
+                "su contenido y las referencias no equivalen a verificación científica."
+            )
+        elif isinstance(with_abstract, int) and with_abstract < total:
+            limitations.append(
+                f"Evidencia: solo {with_abstract} de {total} documentos recuperados tienen resumen; "
+                "el resto se conoce por título/palabras clave."
+            )
     if status == "SUCCESS":
         sel_lims = (draft.get("selected") or {}).get("limitations") if isinstance(draft, dict) else None
         if isinstance(sel_lims, list):
@@ -1258,7 +1616,15 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                     limitations.append(item.strip())
     if not limitations:
         limitations.append("Asistencia preliminar sujeta a revisión y aprobación de asesor humano.")
-
+    if grounding_state.get("backend") == "local_fallback":
+        limitations.append(
+            "El Grounding Agent AutoGen no respondió; se aplicó el protocolo local determinista con las mismas reglas."
+        )
+    if not research_lines:
+        limitations.append(
+            "No se cargaron líneas de investigación preliminares; no se inventaron entradas."
+            + (f" Motivo: {research_lines_error}." if research_lines_error else "")
+        )
     prelim_result = {
         "run_id": run_id,
         "request_id": request.get("request_id"),
@@ -1275,6 +1641,33 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
     if callable(config.get("report_mutator")):
         report = config["report_mutator"](report)
 
+    integrity = _verify_final_report_integrity(report, draft, evidence)
+    if integrity.get("status") != "PASS":
+        if integrity.get("status") == "integrity_unavailable":
+            limitations.append(
+                "El control final de integridad no pudo completarse; no se declara SUCCESS."
+            )
+            failure_reason = "report_integrity_unavailable"
+        else:
+            limitations.append(
+                "Control final de integridad rechazó citas bibliográficas fuera de los documentos aprobados."
+            )
+            failure_reason = "report_integrity_failed"
+        if status == "SUCCESS":
+            status = "PARTIAL"
+            close_reason = failure_reason
+        # One definitive render with the final status and dictamen, then verify that document too.
+        prelim_result.update(status=status, limitations=limitations, integrity=integrity)
+        report = roles.execute("report_generator", _generate_report, prelim_result)
+        if callable(config.get("report_mutator")):
+            report = config["report_mutator"](report)
+        recheck = _verify_final_report_integrity(report, draft, evidence)
+        if recheck.get("status") != "PASS":
+            report = _minimal_report(status, close_reason, limitations)
+            integrity = {**recheck, "valid": False, "published_minimal_report": True}
+        else:
+            integrity = recheck
+
     _emit_trace(
         stage="report_generation",
         session_id=active_session_id,
@@ -1285,15 +1678,6 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         status="completed",
     )
 
-    integrity = _verify_final_report_integrity(report, draft, evidence)
-    if not integrity.get("valid", True):
-        limitations.append(
-            "Control final de integridad rechazó citas bibliográficas fuera de los documentos aprobados."
-        )
-        if status == "SUCCESS":
-            status = "PARTIAL"
-            close_reason = "report_integrity_failed"
-
     _emit_trace(
         stage="final_control",
         session_id=active_session_id,
@@ -1302,19 +1686,49 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         event_type="control.final",
         summary=(
             "Final Python integrity check K passed"
-            if integrity.get("valid", True)
-            else f"Final Python integrity check K failed: unauthorized_ids={integrity.get('unauthorized_ids')}"
+            if integrity.get("status") == "PASS"
+            else (
+                "Final Python integrity check K unavailable"
+                if integrity.get("status") == "integrity_unavailable"
+                else f"Final Python integrity check K failed: unauthorized_ids={integrity.get('unauthorized_ids')}"
+            )
         ),
-        status="PASS" if integrity.get("valid", True) else "FAILED",
+        status="PASS" if integrity.get("status") == "PASS" else "FAILED",
         extra={
             "cited_ids": integrity.get("cited_ids", []),
+            "cited_line_ids": integrity.get("cited_line_ids", []),
             "unauthorized_ids": integrity.get("unauthorized_ids", []),
+            "unauthorized_line_ids": integrity.get("unauthorized_line_ids", []),
+            "scope": integrity.get("scope", "document_and_research_line_ids"),
+            "document_refs_valid": integrity.get("document_refs_valid"),
+            "line_refs_valid": integrity.get("line_refs_valid"),
+            "integrity_status": integrity.get("status"),
+            "published_minimal_report": bool(integrity.get("published_minimal_report", False)),
         },
     )
 
     elapsed_s = round(max(0.0, time.monotonic() - started_at), 4)
-    api_errors = sum(1 for a in attempts if isinstance(a, dict) and a.get("error_type") is not None)
-    retries = max(0, len(attempts) - llm_calls) if attempts else 0
+    logical_requests = getattr(budget, "logical_requests", llm_calls) if budget is not None else llm_calls
+    retries = max(0, len(attempts) - logical_requests) if attempts else 0
+    usage = getattr(
+        budget,
+        "usage",
+        {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+         "attempts_with_usage": 0, "attempts_without_usage": 0},
+    )
+    if budget is not None:
+        api_errors = budget.api_errors
+        output_errors = budget.output_errors
+    else:
+        api_errors = sum(1 for a in attempts if isinstance(a, dict) and a.get("error_type") is not None)
+        output_errors = 0
+    if usage["attempts_with_usage"] and not usage["attempts_without_usage"]:
+        usage_report = "complete"
+    elif usage["attempts_with_usage"]:
+        usage_report = "partial"
+    else:
+        usage_report = "unknown"
+    wall_overrun = round(max(0.0, elapsed_s - float(config.get("max_seconds") or elapsed_s)), 4)
 
     _emit_trace(
         stage="pipeline",
@@ -1338,10 +1752,8 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         try:
             rdir = Path(results_dir)
             rdir.mkdir(parents=True, exist_ok=True)
-            trace_path = str(rdir / f"trace_{request.get('request_id')}.jsonl")
-            with open(trace_path, "w", encoding="utf-8") as f:
-                for evt in trace_events:
-                    f.write(json.dumps(evt, ensure_ascii=False, allow_nan=False) + "\n")
+            trace_path = str(rdir / f"trace_{_safe_trace_stem(run_id)}.jsonl")
+            _write_trace_atomically(trace_path, trace_events)
         except OSError:
             trace_path = None
 
@@ -1366,10 +1778,19 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "metrics": {
             "elapsed_s": elapsed_s,
             "llm_calls": llm_calls,
+            "provider_attempts": llm_calls,
+            "logical_requests": logical_requests,
+            "retry_attempts": retries,
             "tokens_reported": tokens_reported,
             "sessions": sessions_executed,
             "retries": retries,
             "api_errors": api_errors,
+            "output_errors": output_errors,
+            "attempts_without_usage": usage["attempts_without_usage"],
+            "usage_report": usage_report,
+            "input_tokens_reported": usage["input_tokens"],
+            "output_tokens_reported": usage["output_tokens"],
+            "wall_overrun_s": wall_overrun,
             "close_reason": close_reason,
             "max_calls": config.get("max_calls"),
             "max_seconds": config.get("max_seconds"),
@@ -1381,5 +1802,6 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         "trace_path": trace_path,
         "attempts": attempts,
         "diagnostic": diagnostic,
+        "grounding": {**grounding_state, "research_lines": len(research_lines), "research_lines_error": research_lines_error},
     }
     return run_result

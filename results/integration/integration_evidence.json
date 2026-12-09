@@ -1,0 +1,120 @@
+{
+  "schema": "thesisagent_integration_evidence_v1",
+  "generated_at_utc": "2026-12-08T17:17:18.083048+00:00",
+  "mode": "offline_test",
+  "code_sha": "52f1760571b3f70a1fbf06c454da1a9d8c761a1c",
+  "corpus_sha256": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba",
+  "tests": [
+    {
+      "id": "R15-transport",
+      "criterion": "R15",
+      "module": "tests.test_pipeline",
+      "test": "PipelineTests.test_real_roles_consume_semantic_findings_and_correct_the_proposal",
+      "fields": [
+        "task",
+        "evidence.documents",
+        "evidence.statistics",
+        "evidence.research_lines",
+        "evidence.grounding_hints",
+        "audit.draft",
+        "audit.task",
+        "audit.evidence"
+      ],
+      "limitation": "Transporte AutoGen/CAMEL simulado; no prueba uso causal por el modelo real.",
+      "command": "python -B -m unittest tests.test_pipeline.PipelineTests.test_real_roles_consume_semantic_findings_and_correct_the_proposal",
+      "result": "PASS",
+      "stderr_tail": "",
+      "mode": "offline_test"
+    },
+    {
+      "id": "R15-grounding",
+      "criterion": "R15",
+      "module": "tests.test_cf03_grounding",
+      "test": "GroundingChannelTests.test_hints_arrive_through_the_real_channel_and_match_the_function",
+      "fields": [
+        "grounding.input_message",
+        "grounding.rules",
+        "grounding.output_hints"
+      ],
+      "limitation": "Agente determinista sin LLM; no es un diálogo generativo.",
+      "command": "python -B -m unittest tests.test_cf03_grounding.GroundingChannelTests.test_hints_arrive_through_the_real_channel_and_match_the_function",
+      "result": "PASS",
+      "stderr_tail": "",
+      "mode": "offline_test"
+    },
+    {
+      "id": "R16-tools",
+      "criterion": "R16",
+      "module": "tests.test_cf03_integration",
+      "test": "AuthorizedToolTests.test_allowed_tool_returns_the_real_engine_calculation",
+      "fields": [
+        "tool.allowlist",
+        "tool.arguments",
+        "tool.result"
+      ],
+      "limitation": "Cálculo real del motor; no exige que el analista pida la herramienta en vivo.",
+      "command": "python -B -m unittest tests.test_cf03_integration.AuthorizedToolTests.test_allowed_tool_returns_the_real_engine_calculation",
+      "result": "PASS",
+      "stderr_tail": "",
+      "mode": "offline_test"
+    },
+    {
+      "id": "R18-control",
+      "criterion": "R18",
+      "module": "tests.test_cf03_integration",
+      "test": "ControlContrastTests.test_valid_fixture_passes_and_a_single_foreign_id_is_rejected",
+      "fields": [
+        "validation.draft",
+        "validation.task",
+        "validation.evidence",
+        "validation.findings"
+      ],
+      "limitation": "Fixture declarado; demuestra lógica y transmisión, no calidad de propuesta.",
+      "command": "python -B -m unittest tests.test_cf03_integration.ControlContrastTests.test_valid_fixture_passes_and_a_single_foreign_id_is_rejected",
+      "result": "PASS",
+      "stderr_tail": "",
+      "mode": "offline_test"
+    }
+  ],
+  "payload_contract": {
+    "coordinator": [
+      "task",
+      "evidence.documents",
+      "evidence.statistics",
+      "evidence.research_lines",
+      "evidence.grounding_hints",
+      "dialogue"
+    ],
+    "analyst": [
+      "task",
+      "evidence.documents",
+      "evidence.statistics",
+      "evidence.research_lines",
+      "evidence.grounding_hints",
+      "tool_results",
+      "dialogue"
+    ],
+    "auditor": [
+      "draft",
+      "task",
+      "evidence.documents",
+      "evidence.statistics",
+      "evidence.grounding_hints"
+    ],
+    "validator": [
+      "draft",
+      "task",
+      "evidence.documents",
+      "task.constraints"
+    ]
+  },
+  "g2": {
+    "status": "pending",
+    "note": "No live run authorized; this evidence is not a G2 proof."
+  },
+  "limitations": [
+    "Transporte simulado en entorno ratificado; no es diálogo vivo.",
+    "La recuperación offline y la validación de fixtures no demuestran calidad de propuesta.",
+    "G2 y G3 Colab remoto siguen pendientes de Alex."
+  ]
+}

@@ -22,7 +22,9 @@ class FoundationTests(unittest.TestCase):
             gates=list(csv.DictReader(f))
         self.assertEqual({r["gate"] for r in gates},{"Q1","Q2","Q3","Q4","Q5","Q6"})
     def test_local_only(self):
-        self.assertFalse((ROOT/"notebooks").exists())
+        # v1.6 supersedes the historical "no notebook" assertion: the analytical
+        # notebook is now a required academic deliverable separate from the product.
+        self.assertTrue((ROOT/"notebooks"/"ThesisAgent_Analitica_CRISP_MLQ.ipynb").is_file())
         cfg=json.loads((ROOT/"config/project.json").read_text(encoding="utf-8"))
         self.assertEqual(cfg["environment"],"local_python")
     def test_required_files(self):

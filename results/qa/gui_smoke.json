@@ -1,0 +1,13 @@
+{
+  "mode": "offline_gui_smoke",
+  "status": "PARTIAL",
+  "local_mode": "local_retrieval",
+  "documents": 5,
+  "llm_calls": 0,
+  "sessions": 0,
+  "evidence_rows": 5,
+  "report_has_label": true,
+  "export_bytes": 3536,
+  "storage_ok": true,
+  "limitation": "No se abrió una sesión viva ni se consumió Gemini."
+}

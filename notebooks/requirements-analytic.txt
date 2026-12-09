@@ -1,0 +1,8 @@
+# Dependencias analíticas de referencia (verificadas con el lock ratificado)
+# Google Colab puede traer otras versiones; NB03 las registra y compara con tolerancia 1e-12.
+# No incluye AutoGen, CAMEL, Tkinter ni el cliente del proveedor: el notebook no los usa.
+numpy==1.26.4
+pandas==2.3.3
+scipy==1.17.1
+scikit-learn==1.9.1
+matplotlib==3.11.2

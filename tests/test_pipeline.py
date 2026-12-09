@@ -11,7 +11,13 @@ from unittest.mock import patch
 from src import evaluation as ev
 from src.m01 import CloseReason, SessionResult
 from src.m03 import run_with_budget
-from src.pipeline import M02_ALL_ROLES, M02_FUNCTIONAL_ROLES, run_pipeline
+from src.pipeline import (
+    M02_ALL_ROLES,
+    M02_FUNCTIONAL_ROLES,
+    _corrective_brief,
+    _generate_report,
+    run_pipeline,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_TRACE_KEYS = frozenset(
@@ -285,6 +291,54 @@ class PipelineTests(unittest.TestCase):
             )
             self.assertEqual(tampered["status"], "PARTIAL")
             self.assertEqual(tampered["metrics"]["close_reason"], "report_integrity_failed")
+            self.assertIn("Estado: PARTIAL", tampered["report"])
+            self.assertNotIn("Estado: SUCCESS", tampered["report"])
+            with open(tampered["trace_path"], encoding="utf-8") as f:
+                tampered_events = [json.loads(line) for line in f]
+            run_end = [e for e in tampered_events if e["event_type"] == "run.end"][0]
+            control = [e for e in tampered_events if e["event_type"] == "control.final"][0]
+            self.assertEqual(run_end["status"], "PARTIAL")
+            self.assertEqual(control["status"], "FAILED")
+
+    @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
+    @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
+    def test_success_status_is_consistent_between_json_report_and_trace(self, _spec, _diag):
+        with tempfile.TemporaryDirectory() as td:
+            result = run_pipeline(
+                {"request_id": "CONSISTENT", "query": "aprendizaje", "months": 4},
+                config={"data_engine": self.engine, "client": object(), "results_dir": td},
+            )
+            events = [json.loads(line) for line in Path(result["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(result["status"], "SUCCESS")
+        self.assertEqual(result["metrics"]["close_reason"], "completed")
+        self.assertIn("Estado: SUCCESS", result["report"])
+        run_end = [e for e in events if e["event_type"] == "run.end"][0]
+        control = [e for e in events if e["event_type"] == "control.final"][0]
+        self.assertEqual(run_end["status"], "SUCCESS")
+        self.assertEqual(control["status"], "PASS")
+        self.assertEqual(control["integrity_status"], "PASS")
+
+    @patch("src.pipeline.run_dialogue", return_value=_fake_dialogue_result())
+    @patch("src.pipeline.specify_task", return_value=(_fake_task(), None))
+    @patch("src.evaluation.verify_report_integrity", side_effect=RuntimeError("K unavailable"))
+    def test_k_verifier_unavailable_never_returns_success(self, _verify, _spec, _diag):
+        with tempfile.TemporaryDirectory() as td:
+            result = run_pipeline(
+                {"request_id": "K_DOWN", "query": "aprendizaje", "months": 4},
+                config={"data_engine": self.engine, "client": object(), "results_dir": td},
+            )
+            events = [json.loads(line) for line in Path(result["trace_path"]).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertEqual(result["metrics"]["close_reason"], "report_integrity_unavailable")
+        self.assertIn("versión mínima", result["report"])
+        self.assertNotIn("Estado: SUCCESS", result["report"])
+        control = [e for e in events if e["event_type"] == "control.final"][0]
+        run_end = [e for e in events if e["event_type"] == "run.end"][0]
+        self.assertEqual(control["status"], "FAILED")
+        self.assertEqual(control["integrity_status"], "integrity_unavailable")
+        self.assertTrue(control["published_minimal_report"])
+        self.assertEqual(run_end["status"], "PARTIAL")
+        self.assertEqual(run_end["close_reason"], "report_integrity_unavailable")
 
     def test_closed_dialogue_without_elaborated_proposal_never_returns_success_or_pass(self):
         rules_path = str(ROOT / "data" / "grounding_rules.json")
@@ -641,6 +695,17 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result["status"], "NEEDS_CLARIFICATION")
         self.assertIsNone(result["draft"]["selected"])
 
+    def test_trace_observer_receives_authentic_pipeline_events(self):
+        events = []
+        result = run_pipeline(
+            {"request_id": "OBSERVE", "query": "aprendizaje"},
+            config={"client": None, "results_dir": None, "trace_observer": events.append},
+        )
+        stages = {event["stage"] for event in events}
+        self.assertTrue({"task_specification", "evidence_retrieval", "report_generation", "final_control", "pipeline"} <= stages)
+        self.assertEqual(events[-1]["event_type"], "run.end")
+        self.assertEqual(events[-1]["status"], result["status"])
+
     def test_no_client_partial(self):
         result = run_pipeline(
             {"request_id": "R2", "query": "zxqvjunknownword", "career": None, "skills": [], "months": None, "data_constraints": []},
@@ -707,11 +772,19 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(messages), 9)
         self.assertEqual(result["metrics"]["llm_calls"], 9)
         self.assertTrue(all(r["model"] == "gemini-3.1-flash-lite" for r in requests))
-        self.assertEqual([i for i, r in enumerate(requests) if "response_format" in r], [4, 8])
+        self.assertEqual([i for i, r in enumerate(requests) if "response_format" in r], [0, 4, 8])
+        spec_format = requests[0]["response_format"]
+        self.assertEqual(spec_format["json_schema"]["name"], "task_spec")
+        self.assertNotIn("strict", spec_format["json_schema"])
+        self.assertEqual(
+            spec_format["json_schema"]["schema"]["required"],
+            ["research_interest", "scope", "unknowns", "clarification_questions"],
+        )
         for i in (4, 8):
             response_format = requests[i]["response_format"]
             self.assertEqual(response_format["type"], "json_schema")
-            self.assertIs(response_format["json_schema"]["strict"], True)
+            self.assertNotIn("strict", response_format["json_schema"])
+            self.assertEqual(response_format["json_schema"]["name"], "semantic_audit")
             schema = response_format["json_schema"]["schema"]
             self.assertEqual(schema["required"], ["findings"])
             findings = schema["properties"]["findings"]
@@ -724,6 +797,24 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("CLAIM_UNSUPPORTED", messages[5][-1]["content"])
         self.assertIn(initial["selected"]["objective"], messages[4][-1]["content"])
         self.assertIn(revised["selected"]["objective"], messages[8][-1]["content"])
+
+        # R15: the real EvidencePack travels through the AutoGen/CAMEL transport.
+        coordinator_payload = json.loads(messages[1][-1]["content"])
+        analyst_payload = json.loads(messages[2][-1]["content"])
+        audit_payload = json.loads(messages[4][-1]["content"])
+        evidence_ids = [doc["document_id"] for doc in result["evidence"]["documents"]]
+        self.assertTrue(evidence_ids)
+        for payload in (coordinator_payload, analyst_payload, audit_payload):
+            self.assertEqual([doc["document_id"] for doc in payload["evidence"]["documents"]], evidence_ids)
+        self.assertEqual(coordinator_payload["task"]["constraints"]["months"], 4)
+        self.assertEqual(analyst_payload["task"]["constraints"]["months"], 4)
+        self.assertEqual(result["grounding"]["backend"], "autogen")
+        self.assertEqual(result["roles"]["grounding"]["backend"], "autogen")
+        self.assertTrue(result["evidence"]["research_lines"])
+        self.assertIn("GR001", {hint["rule_id"] for hint in result["evidence"]["grounding_hints"]})
+        self.assertEqual({event["run_id"] for event in events}, {"ROLES_HTTP"})
+        evidence_event = [e for e in events if e["event_type"] == "evidence"][0]
+        self.assertEqual(evidence_event["corpus_version"], self.engine.corpus_version)
         self.assertIn(revised["selected"]["objective"], result["report"])
         self.assertEqual([e["status"] for e in events if e["event_type"] in {
             "validation.initial", "validation.final",
@@ -753,8 +844,18 @@ class PipelineTests(unittest.TestCase):
                 result, messages, events, _, _ = self._run_semantic_audit_flow(response, max_calls=calls)
                 self.assertEqual(result["status"], "PARTIAL")
                 self.assertEqual(result["validation"]["status"], "REVISE")
-                self.assertEqual([f["code"] for f in result["validation"]["findings"]],
-                                 ["SEMANTIC_AUDIT_UNAVAILABLE"])
+                codes = [f["code"] for f in result["validation"]["findings"]]
+                self.assertIn("SEMANTIC_AUDIT_UNAVAILABLE", codes)
+                self.assertIn("SEMANTIC_REVIEW_PENDING", codes)
+                self.assertIn("CLAIM_UNSUPPORTED", codes)
+                self.assertTrue(any(
+                    f.get("code") == "CLAIM_UNSUPPORTED" and f.get("pending") is True
+                    for f in result["validation"]["findings"]
+                ))
+                self.assertTrue(all(code in {
+                    "SEMANTIC_AUDIT_UNAVAILABLE", "EVIDENCE_CONTENT_MISSING",
+                    "CLAIM_UNSUPPORTED", "SEMANTIC_REVIEW_PENDING",
+                } for code in codes))
                 self.assertEqual(len(messages), calls)
                 self.assertEqual(result["metrics"]["llm_calls"], calls)
                 self.assertEqual(result["metrics"]["sessions"], 2)
@@ -862,6 +963,29 @@ class PipelineTests(unittest.TestCase):
             )
             self.assertEqual(len(blind_items), 1)
             self.assertEqual(key_map[blind_items[0]["blind_id"]]["system"], "B")
+
+
+class G2RegressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture = ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json"
+        if not fixture.is_file():
+            raise unittest.SkipTest("G2 real-run fixture is not shipped in the packaged tests")
+        cls.data = json.loads(fixture.read_text(encoding="utf-8"))
+
+    def test_corrective_brief_transfers_every_action(self):
+        brief = _corrective_brief(self.data["validation_initial"]["findings"])
+        self.assertIn("[CRITICAL] DATA_AVAILABILITY_RISK", brief)
+        self.assertIn("contingency plan", brief)
+        self.assertIn("Acción:", brief)
+
+    def test_report_renders_plan_table_and_references(self):
+        report = _generate_report(self.data)
+        self.assertIn("### Cronograma", report)
+        self.assertIn("| Actividad | Inicio (sem) | Fin (sem) |", report)
+        self.assertIn("Referencias del corpus", report)
+        self.assertNotIn("Cronograma: [{", report)
+        self.assertIn("ningún documento recuperado tiene resumen", report)
 
 
 if __name__ == "__main__":

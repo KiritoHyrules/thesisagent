@@ -1,0 +1,64 @@
+{
+  "source_freeze_sha256": "6992be368a020b0cf98bfdc3a3b077c165e78d26e2243dc1e03e99c9693db85b",
+  "code_sha": "30a0c915c80aba1d8f6b3fb1b07655c5a4215e7b",
+  "tree_sha": "32770c29ad9795577362f176df48900f9b23adf3",
+  "frozen_at_utc": "2026-12-02T00:07:15.188717+00:00",
+  "environment": {
+    "python_version": "3.12.10",
+    "packages": {
+      "autogen-agentchat": "0.2.40",
+      "camel-ai": "0.2.80",
+      "mcp": "1.30.0",
+      "openai": "3.61.0",
+      "httpx": "0.29.0",
+      "pydantic": "2.12.0",
+      "scikit-learn": "1.9.1",
+      "numpy": "1.26.4",
+      "scipy": "1.17.1",
+      "pandas": "2.3.3",
+      "matplotlib": "3.11.2",
+      "beautifulsoup4": "4.15.0"
+    }
+  },
+  "model": "gemini-3.1-flash-lite",
+  "provider": "gemini_developer_api",
+  "budget": {
+    "max_calls": 18,
+    "max_seconds": 180.0,
+    "max_sessions": 2,
+    "max_pairs": 3,
+    "baseline_passes": 2,
+    "max_requests_per_minute": 12,
+    "min_request_spacing_seconds": 5.0,
+    "temperature": 0.0
+  },
+  "artifact_hashes": {
+    "config/project.json": "466fc496facb309b64557176656b2ca4640090784d9f79bc0015c6118f991f57",
+    "data/documents.csv": "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba",
+    "data/research_lines.csv": "ed2cb56740548ac40c471e83310d8021f7340a2a1df836329a3e3d1b3d500612",
+    "data/grounding_rules.json": "e2bc3c32a51badf8fdfa94d166f51b282217cc974fa25acebbaa0f55ebee3b94",
+    "evaluation/rubric.csv": "8c060a866ed2d9f55b141dfc98c6a0600c0e4ca9302b9445f9e55ce009c1fa58",
+    "src/evaluation.py": "d3a39f3320c65b7d8216f0bc19faf602c5ff6d4a2cbcce130066b4f4981f813b",
+    "src/validation.py": "49cb95e81e728e6afc314e0cf779dd053b9d183ee226a1fe867c6b0ed6608f72",
+    "src/pipeline.py": "440675e5a4e874d565b52e8eb8aa7de9364b5728fc4a5740dfcd99960728fdde",
+    "src/agents.py": "5cc462f3ce67de23671763ec5234353b093fef567d02eb10ce4bcbf38177c93b",
+    "src/data_engine.py": "fd2956d1cd20bb926452c0afe893893214ca91ad75fe32db04535cc5a4e137fd",
+    "src/m01.py": "d4addcb74848a5819f1171f3bdfe38f038b5ecc8a9c117888c95f458007e0287",
+    "src/m03.py": "01cfc7883c5f50d728083ebe57934fa6077c4662db2cb85203746993994dbfb9"
+  },
+  "cases": {
+    "sha256": "1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec",
+    "total_cases": 8,
+    "category_counts": {
+      "ambiguous": 2,
+      "normal": 3,
+      "out_of_scope": 1,
+      "restricted": 2
+    }
+  },
+  "repetitions": {
+    "repeat_case_ids": [],
+    "repetitions": 1
+  },
+  "privacy": "Whitelisted metadata only. Original private freeze retained with checkpoints."
+}

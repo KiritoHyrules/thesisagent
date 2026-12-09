@@ -120,5 +120,36 @@ class DataEngineTests(unittest.TestCase):
         self.assertEqual(canonical_url('http://hdl.handle.net/123/#page'), 'https://hdl.handle.net/123')
 
 
+class SnapshotParityTests(unittest.TestCase):
+    """R10: frozen corpus hash and cross-instance ranking parity on fixed queries."""
+
+    CORPUS_HASH = "ecd1d0f4c12c205ec40e0b09b60df7719f251b5659fe2aaa3f7f426ec28744ba"
+
+    @classmethod
+    def setUpClass(cls):
+        corpus = Path(__file__).resolve().parents[1] / "data" / "documents.csv"
+        cls.first = DataEngine(str(corpus))
+        cls.second = DataEngine(str(corpus))
+        cases = Path(__file__).resolve().parents[1] / "evaluation" / "cases_dev.csv"
+        with cases.open(encoding="utf-8-sig", newline="") as stream:
+            cls.dev_queries = [row["query"] for row in csv.DictReader(stream)]
+
+    def test_corpus_hash_matches_the_frozen_snapshot(self):
+        self.assertEqual(self.first.corpus_version, self.CORPUS_HASH)
+
+    def test_cross_instance_ranking_and_scores_are_stable(self):
+        queries = [*self.dev_queries, "aprendizaje", "deserción estudiantil", "   ", "zxqvjunknownword"]
+        for query in queries:
+            with self.subTest(query=query):
+                first = self.first.retrieve(query, k=5)
+                second = self.second.retrieve(query, k=5)
+                self.assertEqual([h["document_id"] for h in first], [h["document_id"] for h in second])
+                for left, right in zip(first, second):
+                    self.assertAlmostEqual(left["score"], right["score"], places=12)
+                scores = [h["score"] for h in first]
+                self.assertEqual(scores, sorted(scores, reverse=True))
+                self.assertEqual(first, sorted(first, key=lambda h: (-h["score"], h["document_id"])))
+
+
 if __name__ == '__main__':
     unittest.main()

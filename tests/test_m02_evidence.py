@@ -20,7 +20,13 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(query=query):
                 pack = build_evidence(engine, {"retrieval_query": query})
                 self.assertEqual(bool(pack["documents"]), has_matches)
-                self.assertEqual(pack["documents"], engine.retrieve(query, k=5))
+                base = engine.retrieve(query, k=5)
+                self.assertEqual([d["document_id"] for d in pack["documents"]],
+                                 [d["document_id"] for d in base])
+                self.assertEqual([d["score"] for d in pack["documents"]],
+                                 [d["score"] for d in base])
+                for doc in pack["documents"]:
+                    self.assertIn("abstract_available", doc)
                 self.assertEqual(pack["statistics"]["topic"], engine.topic_stats(query))
                 self.assertEqual(pack["statistics"]["corpus"], engine.corpus_stats())
                 self.assertEqual(pack["corpus_version"], engine.corpus_version)
@@ -37,7 +43,17 @@ class EvidenceTests(unittest.TestCase):
         pack = build_evidence(engine, {"retrieval_query": "transporte"}, research_lines=lines, grounding_hints=hints)
         self.assertEqual(pack, {
             "documents": [{"document_id": "E1", "abstract": None}],
-            "statistics": {"corpus": {"documents": 1}, "topic": {"matched_count": 1}},
+            "statistics": {
+                "corpus": {"documents": 1},
+                "topic": {"matched_count": 1},
+                "content": {
+                    "documents": 1,
+                    "with_abstract": 0,
+                    "without_abstract": 1,
+                    "content_coverage": 0.0,
+                    "note": "coincidencia léxica de title+abstract+keywords; el contenido solo se inspecciona si hay resumen",
+                },
+            },
             "research_lines": lines,
             "grounding_hints": hints,
             "corpus_version": "public-snapshot",

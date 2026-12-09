@@ -1,0 +1,176 @@
+{
+  "figures": 16,
+  "vis_families": 18,
+  "missing_vis": [],
+  "shared_panels": {
+    "cell-8": [
+      "VIS02",
+      "VIS03",
+      "VIS04"
+    ]
+  },
+  "cells": [
+    {
+      "cell": 7,
+      "heading": "## NB04 · Fase 1 — Comprensión del problema y del alcance",
+      "vis": [
+        "VIS01"
+      ],
+      "width": 890,
+      "height": 390,
+      "bytes": 25073
+    },
+    {
+      "cell": 8,
+      "heading": "## NB04 · Fase 1 — Comprensión del problema y del alcance",
+      "vis": [
+        "VIS02",
+        "VIS03",
+        "VIS04"
+      ],
+      "width": 1190,
+      "height": 690,
+      "bytes": 62249
+    },
+    {
+      "cell": 12,
+      "heading": "## NB11 · Fase 2 — Ingeniería de datos: TF-IDF y ranking",
+      "vis": [
+        "VIS05"
+      ],
+      "width": 890,
+      "height": 390,
+      "bytes": 26867
+    },
+    {
+      "cell": 13,
+      "heading": "## NB11 · Fase 2 — Ingeniería de datos: TF-IDF y ranking",
+      "vis": [
+        "VIS06"
+      ],
+      "width": 999,
+      "height": 390,
+      "bytes": 39407
+    },
+    {
+      "cell": 14,
+      "heading": "## NB11 · Fase 2 — Ingeniería de datos: TF-IDF y ranking",
+      "vis": [
+        "VIS07"
+      ],
+      "width": 690,
+      "height": 340,
+      "bytes": 15229
+    },
+    {
+      "cell": 15,
+      "heading": "## NB11 · Fase 2 — Ingeniería de datos: TF-IDF y ranking",
+      "vis": [
+        "VIS08"
+      ],
+      "width": 890,
+      "height": 390,
+      "bytes": 23953
+    },
+    {
+      "cell": 16,
+      "heading": "## NB11 · Fase 2 — Ingeniería de datos: TF-IDF y ranking",
+      "vis": [
+        "VIS09"
+      ],
+      "width": 981,
+      "height": 390,
+      "bytes": 32876
+    },
+    {
+      "cell": 18,
+      "heading": "## NB16 · Fase 3 — Evidencia y evaluación",
+      "vis": [
+        "VIS10"
+      ],
+      "width": 1239,
+      "height": 370,
+      "bytes": 56531
+    },
+    {
+      "cell": 19,
+      "heading": "## NB16 · Fase 3 — Evidencia y evaluación",
+      "vis": [
+        "VIS11"
+      ],
+      "width": 893,
+      "height": 370,
+      "bytes": 38794
+    },
+    {
+      "cell": 20,
+      "heading": "## NB16 · Fase 3 — Evidencia y evaluación",
+      "vis": [
+        "VIS17"
+      ],
+      "width": 790,
+      "height": 330,
+      "bytes": 14518
+    },
+    {
+      "cell": 20,
+      "heading": "## NB16 · Fase 3 — Evidencia y evaluación",
+      "vis": [
+        "VIS12"
+      ],
+      "width": 790,
+      "height": 350,
+      "bytes": 16289
+    },
+    {
+      "cell": 22,
+      "heading": "## NB19 · Fase 4 — Resultados históricos V03 (agregados públicos)",
+      "vis": [
+        "VIS13"
+      ],
+      "width": 790,
+      "height": 390,
+      "bytes": 26513
+    },
+    {
+      "cell": 24,
+      "heading": "## NB19 · Fase 4 — Resultados históricos V03 (agregados públicos)",
+      "vis": [
+        "VIS16"
+      ],
+      "width": 699,
+      "height": 350,
+      "bytes": 23270
+    },
+    {
+      "cell": 25,
+      "heading": "## NB19 · Fase 4 — Resultados históricos V03 (agregados públicos)",
+      "vis": [
+        "VIS14"
+      ],
+      "width": 790,
+      "height": 350,
+      "bytes": 36274
+    },
+    {
+      "cell": 26,
+      "heading": "## NB19 · Fase 4 — Resultados históricos V03 (agregados públicos)",
+      "vis": [
+        "VIS15"
+      ],
+      "width": 1103,
+      "height": 350,
+      "bytes": 23746
+    },
+    {
+      "cell": 28,
+      "heading": "## NB19 · Fase 4 — Resultados históricos V03 (agregados públicos)",
+      "vis": [
+        "VIS18"
+      ],
+      "width": 885,
+      "height": 310,
+      "bytes": 19569
+    }
+  ]
+}
