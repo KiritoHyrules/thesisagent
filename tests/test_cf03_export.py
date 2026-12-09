@@ -36,7 +36,7 @@ class MonolithExportTests(unittest.TestCase):
 
     def test_every_modular_module_is_admitted(self):
         expected = {
-            "agents", "data_engine", "request_adapter", "research_lines", "constraints", "validation",
+            "agents", "data_engine", "request_adapter", "research_lines", "identifiers", "constraints", "validation",
             "evaluation", "m01", "m02_evidence", "grounding_agent", "pipeline", "m03",
             "operation", "session_store", "local_explore", "run_service",
             "ui_theme", "ui_charts", "gui", "main",

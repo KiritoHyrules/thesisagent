@@ -267,7 +267,8 @@ def main() -> int:
     import json
 
     from src.constraints import apply_constraints
-    from src.pipeline import _generate_report
+    from src.pipeline import _generate_report, _semantic_pending_findings, _status_from_findings
+    from src.validation import validate_proposal
     from src.validation import merge_llm_review, validate_proposal
 
     real = json.loads((ROOT / "tests" / "fixtures" / "g2_run_v17" / "run.json").read_text(encoding="utf-8"))
@@ -329,6 +330,41 @@ def main() -> int:
     shot("17_g2_real_informe")
     app.result_notebook.select(6)
     shot("18_g2_real_actividad")
+
+    # real G2 v1.8 run (S2 call_limit): pending semantic findings + typed line IDs
+    v18 = json.loads((ROOT / "tests" / "fixtures" / "g2_run_v18" / "run.json").read_text(encoding="utf-8"))
+    v18_det = validate_proposal(v18.get("draft") or {}, v18.get("task") or {}, v18.get("evidence") or {}, [])
+    v18_pending = _semantic_pending_findings(v18["validation_initial"], v18_det)
+    v18["validation"] = {
+        **v18_det,
+        "findings": list(v18_det.get("findings") or []) + v18_pending,
+        "status": _status_from_findings(
+            list(v18_det.get("findings") or []) + v18_pending, v18_det.get("checks") or {}
+        ),
+    }
+    v18["report"] = _generate_report(v18)
+    v18["label"] = (
+        "Fixture de presentación: run real G2 v1.8 (PARTIAL/REVISE, S2 call_limit). "
+        "Los hallazgos semánticos iniciales se muestran como pendientes; el run original no se modificó."
+    )
+    v18_trace = ROOT / "tests" / "fixtures" / "g2_run_v18" / f"trace_{v18['run_id']}.jsonl"
+    app._activity_events = [
+        json.loads(line) for line in v18_trace.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    app._render(v18)
+    app._show_state("results")
+    app.result_notebook.select(0)
+    shot("19_g2_v18_resumen")
+    app.result_notebook.select(1)
+    shot("20_g2_v18_propuesta")
+    app.result_notebook.select(2)
+    shot("21_g2_v18_evidencia")
+    app.result_notebook.select(3)
+    shot("22_g2_v18_validacion")
+    app.validation_text.see("end")
+    shot("22b_g2_v18_pendientes")
+    app.result_notebook.select(5)
+    shot("23_g2_v18_informe")
 
     app._activity_events = []
     app._render(_clarification_fixture())

@@ -48,7 +48,7 @@ TEST_FILES = (
 )
 COMPAT_MODULES = (
     "agents", "data_engine", "evaluation", "m01", "m02_evidence", "m03", "pipeline", "validation",
-    "constraints", "request_adapter", "research_lines", "grounding_agent", "operation", "session_store",
+    "constraints", "identifiers", "request_adapter", "research_lines", "grounding_agent", "operation", "session_store",
     "run_service", "ui_theme", "ui_charts", "gui", "local_explore", "__init__",
 )
 

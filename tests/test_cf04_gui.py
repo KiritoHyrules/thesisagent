@@ -499,6 +499,36 @@ class WidgetTests(unittest.TestCase):
         raw = data["evidence"]["documents"][0]["score"]
         self.assertNotEqual(str(raw), shown)
 
+    def test_v18_reference_table_separates_line_ids(self):
+        import json
+
+        data = json.loads(
+            (ROOT / "tests" / "fixtures" / "g2_run_v18" / "run.json").read_text(encoding="utf-8")
+        )
+        app = self.make_app()
+        app._render(data)
+        rows = app.references_tree.get_children()
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(
+            str(app.references_tree.item(row, "values")[0]).startswith("D") for row in rows
+        ))
+        self.assertIn("L8e892736c917", app.research_line_refs.cget("text"))
+
+    def test_v18_pending_semantic_findings_are_visible(self):
+        import json
+
+        from src.pipeline import _semantic_pending_findings
+
+        data = json.loads(
+            (ROOT / "tests" / "fixtures" / "g2_run_v18" / "run.json").read_text(encoding="utf-8")
+        )
+        pending = _semantic_pending_findings(data["validation_initial"], data["validation_final"])
+        data["validation"]["findings"] = list(data["validation"]["findings"]) + pending
+        app = self.make_app()
+        app._render(data)
+        self.assertIn("Pendiente", app.validation_text.get("1.0", "end"))
+        self.assertIn("Pendiente de verificación", app.risks_text.get("1.0", "end"))
+
 
 if __name__ == "__main__":
     unittest.main()

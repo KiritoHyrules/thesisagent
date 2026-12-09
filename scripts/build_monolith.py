@@ -33,7 +33,9 @@ MODULES = [
      "build_request: valida tipos, límites y restricciones antes de cualquier transporte."),
     ("research_lines", "FASE 2C - Inventario preliminar de líneas FIIS",
      "load_research_lines: contexto preliminar validado, nunca citable como documento."),
-    ("constraints", "FASE 2D - Normalización determinista de restricciones",
+    ("identifiers", "FASE 2D - Identificadores documentales y de líneas",
+     "is_document_id, is_research_line_id, split_reference_ids: dos espacios de nombres."),
+    ("constraints", "FASE 2E - Normalización determinista de restricciones",
      "apply_constraints, extract_declared: formulario + texto explícito, sin inventar valores."),
     ("validation", "FASE 3 - Validación determinista (V01)",
      "validate_proposal, grounding_hints, merge_llm_review: hallazgos y grounding por reglas."),
@@ -66,6 +68,7 @@ MODULES = [
 ]
 
 EVAL_RENAMES = {
+    "_LINE_ID_RE": "_EVAL_LINE_ID_RE",
     "is_valid_http_url": "_eval_valid_http_url",
     "_is_substantive_text": "_eval_is_substantive_text",
     "_flatten_text": "_eval_flatten_text",

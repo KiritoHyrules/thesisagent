@@ -846,8 +846,16 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(result["validation"]["status"], "REVISE")
                 codes = [f["code"] for f in result["validation"]["findings"]]
                 self.assertIn("SEMANTIC_AUDIT_UNAVAILABLE", codes)
-                self.assertTrue(all(code in {"SEMANTIC_AUDIT_UNAVAILABLE", "EVIDENCE_CONTENT_MISSING"}
-                                    for code in codes))
+                self.assertIn("SEMANTIC_REVIEW_PENDING", codes)
+                self.assertIn("CLAIM_UNSUPPORTED", codes)
+                self.assertTrue(any(
+                    f.get("code") == "CLAIM_UNSUPPORTED" and f.get("pending") is True
+                    for f in result["validation"]["findings"]
+                ))
+                self.assertTrue(all(code in {
+                    "SEMANTIC_AUDIT_UNAVAILABLE", "EVIDENCE_CONTENT_MISSING",
+                    "CLAIM_UNSUPPORTED", "SEMANTIC_REVIEW_PENDING",
+                } for code in codes))
                 self.assertEqual(len(messages), calls)
                 self.assertEqual(result["metrics"]["llm_calls"], calls)
                 self.assertEqual(result["metrics"]["sessions"], 2)

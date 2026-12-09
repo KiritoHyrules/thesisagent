@@ -13,6 +13,7 @@ from src.agents import CloseReason
 from src.m01 import audit_proposal, run_dialogue, semantic_audit_diagnostic, specify_task
 from src.m02_evidence import build_evidence
 from src.validation import grounding_hints, merge_llm_review, validate_proposal
+from src.identifiers import split_reference_ids
 
 
 M02_FUNCTIONAL_ROLES = (
@@ -131,6 +132,7 @@ _PROPOSAL_TOP_KEYS = frozenset(
 )
 
 _DOC_ID_RE = re.compile(r"\bD(?:[0-9]{4,}|[0-9a-fA-F]{8,})\b")
+_LINE_ID_RE = re.compile(r"\bL[0-9a-fA-F]{6,}\b")
 
 
 class _M02Roles:
@@ -303,6 +305,61 @@ def _needs_correction(validation: dict) -> bool:
     return any(isinstance(f, dict) and f.get("severity") == "CRITICAL" for f in findings)
 
 
+def _semantic_pending_findings(initial: dict, final: dict) -> list[dict]:
+    """Preserve initial semantic findings when S2 or its final audit did not conclude."""
+    initial_findings = [
+        f for f in (initial.get("findings") or [])
+        if isinstance(f, dict) and f.get("source") == "semantic"
+    ]
+    final_findings = [f for f in (final.get("findings") or []) if isinstance(f, dict)]
+    final_keys = {(f.get("code"), f.get("field")) for f in final_findings}
+    pending: list[dict] = []
+    for finding in initial_findings:
+        if (finding.get("code"), finding.get("field")) in final_keys:
+            continue
+        item = dict(finding)
+        item["pending"] = True
+        item["resolution"] = "pending"
+        pending.append(item)
+    if pending:
+        pending.append(
+            {
+                "code": "SEMANTIC_REVIEW_PENDING",
+                "severity": "WARNING",
+                "field": "validation",
+                "message": (
+                    "La sesión correctiva S2 no concluyó o no produjo una auditoría semántica final; "
+                    "los hallazgos semánticos iniciales quedan pendientes de verificación, no resueltos."
+                ),
+                "reference_ids": [],
+                "rule_ids": [],
+                "action": (
+                    "Revisar y resolver cada hallazgo pendiente en una nueva ejecución autorizada; "
+                    "no interpretar su ausencia como resolución."
+                ),
+                "source": "deterministic",
+                "pending": True,
+                "resolution": "pending",
+            }
+        )
+    return pending
+
+
+def _status_from_findings(findings: list[dict], checks: dict) -> str:
+    if checks.get("evidence_non_empty") is False or any(
+        isinstance(f, dict) and f.get("code") == "EMPTY_EVIDENCE" for f in findings
+    ):
+        return "INSUFFICIENT"
+    if any(
+        isinstance(f, dict)
+        and (f.get("severity") == "CRITICAL" or f.get("pending") is True
+             or f.get("code") == "SEMANTIC_REVIEW_PENDING")
+        for f in findings
+    ):
+        return "REVISE"
+    return "PASS"
+
+
 def _format_camel_turns(turn_records, history, default_session_id: str) -> list[dict]:
     camel_turns: list[dict] = []
     if turn_records:
@@ -402,11 +459,13 @@ def _sanitize_alternatives(raw_alternatives: Any) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for item in raw_alternatives:
         if isinstance(item, dict):
+            doc_refs, line_refs = split_reference_ids(_coerce_str_list(item.get("reference_ids")))
             out.append(
                 {
                     "title": item.get("title"),
                     "rationale": item.get("rationale"),
-                    "reference_ids": _coerce_str_list(item.get("reference_ids")),
+                    "reference_ids": doc_refs,
+                    "research_line_ids": line_refs,
                 }
             )
     return out
@@ -513,6 +572,7 @@ def _extract_labeled_sections_proposal(analyst_bodies: list[str]) -> tuple[dict[
     plan_items = [] if no_schedule else _parse_plan_from_text(extracted_raw.get("plan", ""))
     ref_source = extracted_raw.get("reference_ids", "")
     ref_ids = sorted(set(_DOC_ID_RE.findall(ref_source))) if ref_source else sorted(set(_DOC_ID_RE.findall(combined)))
+    line_ids = sorted(set(_LINE_ID_RE.findall(ref_source if ref_source else combined)))
 
     selected = {
         "title": extracted_raw.get("title"),
@@ -523,6 +583,7 @@ def _extract_labeled_sections_proposal(analyst_bodies: list[str]) -> tuple[dict[
         "evaluation_metrics": _coerce_str_list(extracted_raw.get("evaluation_metrics")),
         "plan": plan_items,
         "reference_ids": ref_ids,
+        "research_line_ids": line_ids,
         "limitations": _coerce_str_list(extracted_raw.get("limitations")),
         "assumptions": _coerce_str_list(extracted_raw.get("assumptions")),
     }
@@ -590,6 +651,7 @@ def _extract_json_proposal(analyst_bodies: list[str]) -> tuple[dict[str, Any] | 
             plan_list = list(raw_plan) if isinstance(raw_plan, list) else []
             raw_refs = raw_sel.get("reference_ids")
             refs_list = _coerce_str_list(raw_refs) if isinstance(raw_refs, (list, str)) else []
+            doc_refs, line_refs = split_reference_ids(refs_list)
             sel_limitations = _coerce_str_list(raw_sel.get("limitations")) or top_limitations
             sel_assumptions = _coerce_str_list(raw_sel.get("assumptions"))
 
@@ -601,7 +663,8 @@ def _extract_json_proposal(analyst_bodies: list[str]) -> tuple[dict[str, Any] | 
                 "data_requirements": raw_sel.get("data_requirements"),
                 "evaluation_metrics": metrics_list,
                 "plan": plan_list,
-                "reference_ids": refs_list,
+                "reference_ids": doc_refs,
+                "research_line_ids": line_refs,
                 "limitations": sel_limitations,
                 "assumptions": sel_assumptions,
             }
@@ -780,6 +843,15 @@ def _generate_report(run_result):
     reference_ids = [
         ref_id for ref_id in (selected.get("reference_ids") or []) if isinstance(ref_id, str) and ref_id.strip()
     ]
+    doc_refs, line_refs = split_reference_ids(
+        reference_ids + list(selected.get("research_line_ids") or [])
+    )
+    reference_ids = doc_refs
+    research_lines_by_id = {
+        line.get("line_id"): line
+        for line in (evidence.get("research_lines") or [])
+        if isinstance(line, dict) and line.get("line_id")
+    }
 
     lines = [
         "# Informe ThesisAgent AI",
@@ -867,6 +939,13 @@ def _generate_report(run_result):
                 )
         else:
             lines.append("- Sin referencias declaradas.")
+        lines.extend(["", "### Líneas de investigación citadas (contexto, no bibliografía)"])
+        if line_refs:
+            for line_id in line_refs:
+                line = research_lines_by_id.get(line_id) or {}
+                lines.append(f"- {line_id}: {line.get('name') or 'no encontrada en EvidencePack'}")
+        else:
+            lines.append("- Sin líneas citadas.")
         lines.extend(["", "### Alternativas"])
         alternatives = draft.get("alternatives") or []
         if alternatives:
@@ -914,6 +993,8 @@ def _generate_report(run_result):
             f"- [{finding.get('severity')}] {finding.get('code')} ({finding.get('field')}): "
             f"{finding.get('message') or '—'}"
         )
+        if finding.get("pending"):
+            lines.append("  - Pendiente: S2 no concluyó; no se verificó su resolución.")
         if finding.get("action"):
             lines.append(f"  - Acción: {finding.get('action')}")
     lines.append("")
@@ -921,7 +1002,13 @@ def _generate_report(run_result):
     if integrity:
         lines.extend(["## Control de integridad final", f"- Estado: {integrity.get('status')}"])
         if integrity.get("unauthorized_ids"):
-            lines.append(f"- Citas no autorizadas detectadas: {integrity.get('unauthorized_ids')}")
+            lines.append(f"- Citas documentales no autorizadas detectadas: {integrity.get('unauthorized_ids')}")
+        if integrity.get("unauthorized_line_ids"):
+            lines.append(f"- IDs de línea no autorizados detectados: {integrity.get('unauthorized_line_ids')}")
+        lines.append(
+            "- Alcance del control: IDs documentales y de líneas de investigación; "
+            "no valida contenido, pertinencia ni calidad científica."
+        )
         if integrity.get("status") == "integrity_unavailable":
             lines.append("- La verificación principal no pudo completarse; el estado no puede ser SUCCESS.")
         elif integrity.get("status") != "PASS":
@@ -1384,6 +1471,20 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
                         status="FAILED",
                     )
                 validation_final = validate_current(draft, dialogue_ok=final_dialogue_ok)
+                if not final_dialogue_ok or any(
+                    isinstance(f, dict) and f.get("code") == "SEMANTIC_AUDIT_UNAVAILABLE"
+                    for f in (validation_final.get("findings") or [])
+                ):
+                    pending = _semantic_pending_findings(validation_initial, validation_final)
+                    if pending:
+                        combined = list(validation_final.get("findings") or []) + pending
+                        validation_final = {
+                            **validation_final,
+                            "findings": combined,
+                            "status": _status_from_findings(
+                                combined, validation_final.get("checks") or {}
+                            ),
+                        }
                 validation = validation_final
             else:
                 validation_final = validation_initial
@@ -1595,7 +1696,12 @@ def run_pipeline(request: dict, *, config: dict | None = None) -> dict:
         status="PASS" if integrity.get("status") == "PASS" else "FAILED",
         extra={
             "cited_ids": integrity.get("cited_ids", []),
+            "cited_line_ids": integrity.get("cited_line_ids", []),
             "unauthorized_ids": integrity.get("unauthorized_ids", []),
+            "unauthorized_line_ids": integrity.get("unauthorized_line_ids", []),
+            "scope": integrity.get("scope", "document_and_research_line_ids"),
+            "document_refs_valid": integrity.get("document_refs_valid"),
+            "line_refs_valid": integrity.get("line_refs_valid"),
             "integrity_status": integrity.get("status"),
             "published_minimal_report": bool(integrity.get("published_minimal_report", False)),
         },

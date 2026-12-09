@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from src.constraints import extract_declared
+from src.identifiers import is_research_line_id
 
 RULE_KEYS = ("rule_id", "condition", "guidance", "source_url", "source_note", "kind")
 VALID_RULE_KINDS = frozenset({"design_policy", "methodological", "institutional"})
@@ -656,23 +657,27 @@ def _evidence_content(evidence: dict | None) -> tuple[int, int, bool]:
 def _validate_reference_ids(
     ref_ids: Any,
     docs_by_id: dict[str, dict],
-) -> tuple[list[str], list[str], bool]:
-    """Return (unknown_or_invalid_ids, valid_ids, structure_ok)."""
+) -> tuple[list[str], list[str], list[str], bool]:
+    """Return (unknown_document_ids, valid_document_ids, line_ids, structure_ok)."""
     if not isinstance(ref_ids, list):
-        return [], [], False
+        return [], [], [], False
     bad_ids: list[str] = []
     valid_ids: list[str] = []
+    line_ids: list[str] = []
     for ref in ref_ids:
         if not isinstance(ref, str) or not ref.strip():
             bad_ids.append(str(ref))
             continue
         ref_id = ref.strip()
+        if is_research_line_id(ref_id):
+            line_ids.append(ref_id)
+            continue
         doc = docs_by_id.get(ref_id)
         if doc is None or not is_valid_http_url(doc.get("url")):
             bad_ids.append(ref_id)
         else:
             valid_ids.append(ref_id)
-    return bad_ids, valid_ids, True
+    return bad_ids, valid_ids, line_ids, True
 
 
 def _validate_plan(
@@ -763,6 +768,11 @@ def validate_proposal(
     available_rules = _available_rule_ids(rules)
     constraints = _extract_task_constraints(task)
     docs_by_id, evidence_non_empty = _index_evidence_documents(evidence)
+    evidence_line_ids = {
+        line["line_id"].strip()
+        for line in (evidence.get("research_lines") or [])
+        if isinstance(line, dict) and isinstance(line.get("line_id"), str) and line["line_id"].strip()
+    }
     findings: list[dict] = []
 
     for conflict in (task or {}).get("constraint_conflicts") or []:
@@ -881,7 +891,7 @@ def validate_proposal(
             alt_refs = alt.get("reference_ids")
             if alt_refs:
                 any_refs_checked = True
-                bad_alt_refs, _, struct_ok = _validate_reference_ids(alt_refs, docs_by_id)
+                bad_alt_refs, _, line_alt_refs, struct_ok = _validate_reference_ids(alt_refs, docs_by_id)
                 if not struct_ok or bad_alt_refs:
                     all_refs_valid = False
                     findings.append(
@@ -895,6 +905,34 @@ def validate_proposal(
                             available_rule_ids=available_rules,
                         )
                     )
+                if line_alt_refs:
+                    unknown_lines = [ref for ref in line_alt_refs if ref not in evidence_line_ids]
+                    findings.append(
+                        _make_finding(
+                            code="LINE_ID_AS_REFERENCE",
+                            severity="WARNING",
+                            field=f"alternatives[{idx}].reference_ids",
+                            message=(
+                                f"IDs de línea de investigación usados como referencia bibliográfica en "
+                                f"alternatives[{idx}]: {line_alt_refs}. No son document_id."
+                            ),
+                            reference_ids=line_alt_refs,
+                            action="Moverlos a research_line_ids y citar solo document_id en las referencias.",
+                            available_rule_ids=available_rules,
+                        )
+                    )
+                    if unknown_lines:
+                        findings.append(
+                            _make_finding(
+                                code="LINE_ID_UNKNOWN",
+                                severity="WARNING",
+                                field=f"alternatives[{idx}].research_line_ids",
+                                message=f"IDs de línea no presentes en EvidencePack.research_lines: {unknown_lines}.",
+                                reference_ids=unknown_lines,
+                                action="Verificar el ID de línea o eliminarlo; no se usa como cita bibliográfica.",
+                                available_rule_ids=available_rules,
+                            )
+                        )
 
     # 2. If selected is None (e.g., INSUFFICIENT / PARTIAL / NEEDS_CLARIFICATION)
     if selected is None:
@@ -989,7 +1027,7 @@ def validate_proposal(
 
     # 3c. Blocking field #7: selected.reference_ids
     sel_refs = selected.get("reference_ids")
-    bad_sel_refs, valid_sel_refs, sel_refs_struct_ok = _validate_reference_ids(
+    bad_sel_refs, valid_sel_refs, line_sel_refs, sel_refs_struct_ok = _validate_reference_ids(
         sel_refs, docs_by_id
     )
     if evidence_non_empty or (isinstance(sel_refs, list) and len(sel_refs) > 0) or not sel_refs_struct_ok:
@@ -1025,6 +1063,48 @@ def validate_proposal(
     elif evidence_non_empty and len(valid_sel_refs) == 0:
         blocking_ok = False
         all_refs_valid = False
+        findings.append(
+            _make_finding(
+                code="MISSING_REQUIRED_FIELD",
+                severity="CRITICAL",
+                field="selected.reference_ids",
+                message=(
+                    "No hay document_id válidos en selected.reference_ids; los IDs de línea de "
+                    "investigación no sustituyen una referencia bibliográfica."
+                ),
+                action="Citar al menos un document_id verificado de EvidencePack.documents.",
+                available_rule_ids=available_rules,
+            )
+        )
+
+    if line_sel_refs:
+        unknown_lines = [ref for ref in line_sel_refs if ref not in evidence_line_ids]
+        findings.append(
+            _make_finding(
+                code="LINE_ID_AS_REFERENCE",
+                severity="WARNING",
+                field="selected.reference_ids",
+                message=(
+                    "IDs de línea de investigación usados como referencia bibliográfica: "
+                    f"{line_sel_refs}. No son document_id."
+                ),
+                reference_ids=line_sel_refs,
+                action="Moverlos a research_line_ids y citar solo document_id en las referencias.",
+                available_rule_ids=available_rules,
+            )
+        )
+        if unknown_lines:
+            findings.append(
+                _make_finding(
+                    code="LINE_ID_UNKNOWN",
+                    severity="WARNING",
+                    field="selected.research_line_ids",
+                    message=f"IDs de línea no presentes en EvidencePack.research_lines: {unknown_lines}.",
+                    reference_ids=unknown_lines,
+                    action="Verificar el ID de línea o eliminarlo; no se usa como cita bibliográfica.",
+                    available_rule_ids=available_rules,
+                )
+            )
 
     # 4. Required non-blocking fields (WARNING: title, limitations, assumptions + GR007 disclaimer)
     if not _is_substantive_text(selected.get("title")):

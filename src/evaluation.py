@@ -268,6 +268,7 @@ _BLIND_FORBIDDEN_PATTERNS = (
 )
 
 _DOC_ID_RE = re.compile(r"\bD(?=[0-9A-Fa-f]*\d)[0-9A-Fa-f]{4,}\b")
+_LINE_ID_RE = re.compile(r"\bL[0-9a-fA-F]{6,}\b")
 
 
 # ---------------------------------------------------------------------------
@@ -1430,21 +1431,54 @@ def verify_report_integrity(
         for d in (evidence_d.get("documents") or [])
         if isinstance(d, dict) and isinstance(d.get("document_id"), str) and d["document_id"].strip()
     }
-    draft_ids: set[str] = set()
+    evidence_line_ids = {
+        line["line_id"].strip()
+        for line in (evidence_d.get("research_lines") or [])
+        if isinstance(line, dict) and isinstance(line.get("line_id"), str) and line["line_id"].strip()
+    }
+    draft_doc_ids: set[str] = set()
+    draft_line_ids: set[str] = set()
     selected = draft_d.get("selected")
-    if isinstance(selected, dict) and isinstance(selected.get("reference_ids"), list):
-        draft_ids.update(r.strip() for r in selected["reference_ids"] if isinstance(r, str) and r.strip())
+    if isinstance(selected, dict):
+        for ref in selected.get("reference_ids") or []:
+            if isinstance(ref, str) and ref.strip():
+                ref = ref.strip()
+                if _LINE_ID_RE.fullmatch(ref):
+                    draft_line_ids.add(ref)
+                else:
+                    draft_doc_ids.add(ref)
+        for ref in selected.get("research_line_ids") or []:
+            if isinstance(ref, str) and ref.strip():
+                draft_line_ids.add(ref.strip())
     for alt in draft_d.get("alternatives") or []:
-        if isinstance(alt, dict) and isinstance(alt.get("reference_ids"), list):
-            draft_ids.update(r.strip() for r in alt["reference_ids"] if isinstance(r, str) and r.strip())
+        if not isinstance(alt, dict):
+            continue
+        for ref in alt.get("reference_ids") or []:
+            if isinstance(ref, str) and ref.strip():
+                ref = ref.strip()
+                if _LINE_ID_RE.fullmatch(ref):
+                    draft_line_ids.add(ref)
+                else:
+                    draft_doc_ids.add(ref)
+        for ref in alt.get("research_line_ids") or []:
+            if isinstance(ref, str) and ref.strip():
+                draft_line_ids.add(ref.strip())
 
-    allowed_ids = evidence_ids & draft_ids if draft_ids else evidence_ids
-    cited_in_report = sorted(set(_DOC_ID_RE.findall(report_text)))
-    unauthorized = [doc_id for doc_id in cited_in_report if doc_id not in allowed_ids]
+    allowed_doc_ids = evidence_ids & draft_doc_ids if draft_doc_ids else evidence_ids
+    allowed_line_ids = evidence_line_ids & draft_line_ids
+    cited_doc_ids = sorted(set(_DOC_ID_RE.findall(report_text)))
+    cited_line_ids = sorted(set(_LINE_ID_RE.findall(report_text)))
+    unauthorized_docs = [doc_id for doc_id in cited_doc_ids if doc_id not in allowed_doc_ids]
+    unauthorized_lines = [line_id for line_id in cited_line_ids if line_id not in allowed_line_ids]
     return {
-        "valid": len(unauthorized) == 0,
-        "cited_ids": cited_in_report,
-        "unauthorized_ids": unauthorized,
+        "valid": not unauthorized_docs and not unauthorized_lines,
+        "scope": "document_and_research_line_ids",
+        "cited_ids": cited_doc_ids,
+        "cited_line_ids": cited_line_ids,
+        "unauthorized_ids": unauthorized_docs,
+        "unauthorized_line_ids": unauthorized_lines,
+        "document_refs_valid": not unauthorized_docs,
+        "line_refs_valid": not unauthorized_lines,
     }
 
 

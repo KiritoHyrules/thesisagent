@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from src import session_store
+from src.identifiers import split_reference_ids
 from src.local_explore import LOCAL_LABEL, export_markdown
 from src.operation import AdmissionError, Ledger, LedgerError, OperationError, SessionConfig
 from src.request_adapter import RequestValidationError, build_request
@@ -101,6 +102,14 @@ FINDING_ES = {
         "La metodología se apoya en un dominio distinto.",
         "Justificar la adaptación y mapear las variables del dominio de origen al académico.",
     ),
+    "METHODOLOGICAL_ALIGNMENT": (
+        "La metodología se apoya en un dominio distinto.",
+        "Justificar la adaptación y mapear las variables del dominio de origen al académico.",
+    ),
+    "PLAN_FEASIBILITY": (
+        "El cronograma puede ser optimista frente a la calidad de los datos.",
+        "Añadir holgura y un plan de contingencia para la preparación de datos.",
+    ),
     "METHODOLOGICAL_TRANSFER_GAP": (
         "La transferencia metodológica no está detallada.",
         "Definir transformaciones, supuestos y límites de la adaptación.",
@@ -128,6 +137,18 @@ FINDING_ES = {
     "CONSTRAINT_CONFLICT": (
         "El formulario y el texto declaran restricciones distintas.",
         "Confirmar el valor correcto antes de continuar.",
+    ),
+    "LINE_ID_AS_REFERENCE": (
+        "Se usó un ID de línea de investigación como referencia bibliográfica.",
+        "Moverlo a líneas de investigación y citar solo document_id en las referencias.",
+    ),
+    "LINE_ID_UNKNOWN": (
+        "Un ID de línea no existe en el inventario autorizado.",
+        "Verificar el ID o eliminarlo; no es una cita bibliográfica.",
+    ),
+    "SEMANTIC_REVIEW_PENDING": (
+        "La auditoría semántica final no se completó.",
+        "Revisar los hallazgos semánticos iniciales pendientes; no asumir que se resolvieron.",
     ),
 }
 DETERMINISTIC_CODES = frozenset({
@@ -754,6 +775,11 @@ class App:
             self.references_tree.column(column, width=width, anchor="w")
         self.references_tree.pack(fill="x", pady=(8, 0))
         self.references_tree.bind("<Double-1>", self._open_reference_link)
+        self.research_line_refs = label(
+            refs_card.inner, "Sin líneas de investigación citadas.", font=FONT_SMALL,
+            fg=UI_TEXT_MUTED, bg=UI_SURFACE, wraplength=620, justify="left",
+        )
+        self.research_line_refs.pack(anchor="w", pady=(6, 0))
 
         alt_card = surface(scroll, padding=18)
         alt_card.pack(fill="x", pady=(0, 10))
@@ -1421,6 +1447,8 @@ class App:
                 source = "Validación determinista" if finding_source(finding) == "deterministic" else "Auditoría semántica"
                 tag = {"CRITICAL": "danger", "WARNING": "warning"}.get(finding.get("severity"), "body")
                 risk_parts.append((f"[{finding.get('severity')}] {problem}\n", tag))
+                if finding.get("pending"):
+                    risk_parts.append(("  Pendiente de verificación: S2 no concluyó.\n", "warning"))
                 risk_parts.append((f"  {source}. Acción: {action}\n", "muted"))
         else:
             risk_parts.append(("Sin hallazgos de validación reportados.\n", "muted"))
@@ -1611,8 +1639,13 @@ class App:
             ])
             label(self.proposal_fields, "No hay campos de propuesta para mostrar.",
                   font=FONT_SMALL, fg=UI_TEXT_MUTED).pack(anchor="w")
+            self.research_line_refs.configure(text="Sin líneas de investigación citadas.")
             return
 
+        raw_refs = list(selected.get("reference_ids") or [])
+        doc_refs, line_refs = split_reference_ids(
+            raw_refs + list(selected.get("research_line_ids") or [])
+        )
         self.proposal_title_label.configure(text=str(selected.get("title") or "Propuesta sin título"))
         for field, caption in (
             ("question", "Pregunta"), ("objective", "Objetivo"),
@@ -1636,7 +1669,10 @@ class App:
         else:
             self.plan_tree.insert("", "end", values=("Sin cronograma declarado", "—", "—"))
 
-        for ref_id in selected.get("reference_ids") or []:
+        for ref_id in selected.get("research_line_ids") or []:
+            if ref_id not in line_refs:
+                line_refs.append(ref_id)
+        for ref_id in doc_refs:
             doc = docs.get(ref_id)
             if not doc:
                 self.references_tree.insert("", "end", values=(ref_id, "No encontrado en el EvidencePack",
@@ -1651,6 +1687,19 @@ class App:
                 doc.get("year") if doc.get("year") is not None else "—",
                 doc.get("url") or "—", "sí" if has_content else "no",
             ))
+        lines_by_id = {
+            line.get("line_id"): line.get("name")
+            for line in (evidence.get("research_lines") or [])
+            if isinstance(line, dict) and line.get("line_id")
+        }
+        if line_refs:
+            self.research_line_refs.configure(
+                text="Líneas citadas (contexto, no bibliografía): " + "; ".join(
+                    f"{line_id} — {lines_by_id.get(line_id) or 'no encontrada'}" for line_id in line_refs
+                )
+            )
+        else:
+            self.research_line_refs.configure(text="Sin líneas de investigación citadas.")
 
         alternatives = draft.get("alternatives") or []
         if alternatives:
@@ -1714,6 +1763,8 @@ class App:
                 severity = finding.get("severity") or "INFO"
                 tag = {"CRITICAL": "danger", "WARNING": "warning"}.get(severity, "body")
                 parts.append((f"[{severity}] {problem}\n", tag))
+                if finding.get("pending"):
+                    parts.append(("Pendiente: S2 no concluyó; no se verificó su resolución.\n", "warning"))
                 parts.append((f"Acción: {action}\n", "body"))
                 if detail:
                     parts.append((f"Detalle técnico: {detail}\n", "muted"))

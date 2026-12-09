@@ -238,9 +238,10 @@ class ResearchLinesTests(unittest.TestCase):
         line_id = evidence["research_lines"][0]["line_id"]
         task = {"research_interest": "deserción", "scope": "datos abiertos", "constraints": {"months": 4}}
         result = validate_proposal(_valid_draft([line_id]), task, evidence, RULES)
-        self.assertTrue(
-            any(f["code"] == "REF_UNKNOWN" and f["severity"] == "CRITICAL" for f in result["findings"])
-        )
+        codes = [f["code"] for f in result["findings"]]
+        self.assertIn("LINE_ID_AS_REFERENCE", codes)
+        self.assertNotIn("REF_UNKNOWN", codes)
+        self.assertFalse(result["checks"]["refs_valid"])
         self.assertNotEqual(result["status"], "PASS")
 
 
