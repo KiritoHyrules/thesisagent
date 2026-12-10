@@ -1,0 +1,11 @@
+# Plantilla aplicada al borrador
+
+Referencia proporcionada por Farid: docs/Template_LACCEI-2026-Antes_revision-SPANISH-Fase01.doc. El original no se modifica. Para trabajar con python-docx se convirtió localmente a .local/laccei2026/Template_LACCEI-2026-Antes_revision-SPANISH-Fase01.docx; SHA-256 del derivado retenido: 4fa37cfe1eb14a7b4e69e92262f0cffeb2c7450290b9126a0356f5e598761dd8.
+
+El builder copia el paquete de referencia, conserva sus estilos y sustituye el texto de instrucciones, ejemplos y figuras de muestra por contenido del proyecto. La geometría inspeccionada es carta 8,5 × 11 pulgadas, margen superior 0,75, inferior 1 y laterales 0,625. Cuerpo en dos columnas, separación 0,25 pulgadas, Times New Roman 10 pt; título y estilos de autor/resumen/captions/referencias derivados de la referencia. La cubierta inglesa y bloque de título español se mantienen a una columna antes del cuerpo.
+
+Se preservan el original y su copia de referencia; el builder comprueba que no cambió el hash al finalizar. Los slots reemplazables son título, autores/afiliación, resumen/palabras clave, encabezados y cuerpo, tablas, figuras, referencias y anexos. No se preservan ejemplos ficticios ni las instrucciones de revisión doble ciega de la plantilla. Se usa pie de curso y estado de borrador para no atribuir publicación en el congreso; tablas de proyecto con bordes grises y anchos ajustados a la columna, no tablas de muestra.
+
+El enunciado nombra plantilla 2025 y la referencia aportada es 2026: diferencia explícita pendiente de confirmación final por Alex. La estructura se contrastó con PC4 (1).pdf y los autores/correos fueron confirmados por Farid. La extensión se verifica sobre el PDF, distinguiendo cubierta y cuerpo; no se agregan páginas vacías para simular cumplimiento. La versión final de 9–10 páginas se cerrará con resultados reales y auditoría docente.
+
+Reproducción: convertir el DOC a DOCX en una carpeta de trabajo con Word/LibreOffice y pasar esa copia a `build_consolidated_draft.py --template <ruta.docx>` usando el runtime de autoría. La fuente de plantilla debe mantenerse separada del archivo final. Los documentos exportados son la versión para revisar; la conversión desde DOC y el reemplazo del contenido implican que no se declara fidelidad binaria entre ambos formatos.

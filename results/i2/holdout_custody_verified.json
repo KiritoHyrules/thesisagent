@@ -1,0 +1,17 @@
+{
+  "verification_date_local": "2026-12-01",
+  "timezone": "America/Lima",
+  "custodian": "Farid Anthony Roman Calderon",
+  "relative_path": "hod/cases_holdout.csv",
+  "size_bytes": 8075,
+  "sha256": "1b98f3fc4b2e7994fe4c9a963abf7b7d30f8a8efe8fd91846d3aa496e23762ec",
+  "matches_original": true,
+  "verification_method": "filesystem size and SHA-256 over original bytes only",
+  "case_contents_opened": false,
+  "experiment_executed": false,
+  "pending": [
+    "integrated version freeze",
+    "execution scope agreed before running",
+    "pre-run hash recheck"
+  ]
+}

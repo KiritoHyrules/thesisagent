@@ -13,6 +13,9 @@ __pycache__/
 # Datos y trazas no revisados
 .local/
 private/
+# Custodia: nunca versionar consultas reservadas ni su carpeta de transferencia.
+thesisagent_private/
+**/cases_holdout.csv
 *.secret
 # Resultados locales por ejecución (artefactos del producto, no versionados)
 results/runs/*/
